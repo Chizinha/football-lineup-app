@@ -1,0 +1,529 @@
+import { useEffect, useState } from 'react';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { ChevronDown, ChevronUp, RotateCw, Save, Share2, Users } from 'lucide-react';
+import { BenchPanel } from '@/components/pitch/BenchPanel';
+import { FormationSelector } from '@/components/pitch/FormationSelector';
+import { TacticalPitch } from '@/components/pitch/TacticalPitch';
+import { ShareDialog } from '@/components/share/ShareDialog';
+import { PlayerFormDialog } from '@/components/squad/PlayerFormDialog';
+import { SquadPicker } from '@/components/squad/SquadPicker';
+import { Button } from '@/components/ui/Button';
+import { Dialog } from '@/components/ui/Dialog';
+import { Input } from '@/components/ui/Input';
+import { useToast } from '@/components/ui/Toast';
+import { addPlayer, db, getLineup, saveLineup } from '@/db/database';
+import {
+  applyFormationToPlayers,
+  createPlayersForFormation,
+} from '@/formations/presets';
+import { createId } from '@/lib/utils';
+import type {
+  FormationId,
+  LineupPlayer,
+  LineupSubstitute,
+  PitchOrientation,
+  Player,
+  PreferredPosition,
+} from '@/types';
+
+export function LineupEditorPage() {
+  const { id } = useParams<{ id: string }>();
+  return <LineupEditorInner key={id ?? 'new'} id={id} />;
+}
+
+function LineupEditorInner({ id }: { id: string | undefined }) {
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { showToast } = useToast();
+
+  const squad = useLiveQuery(
+    () => db.players.orderBy('shirtNumber').toArray(),
+    [],
+    [] as Player[]
+  );
+
+  const [lineupId, setLineupId] = useState<string | undefined>(id);
+  const [lineupName, setLineupName] = useState('Matchday Lineup');
+  const [opponent, setOpponent] = useState('');
+  const [matchDate, setMatchDate] = useState('');
+  const [notes, setNotes] = useState('');
+  const [formation, setFormation] = useState<FormationId>('4-3-3');
+  const [orientation, setOrientation] = useState<PitchOrientation>('vertical');
+  const [startingPlayers, setStartingPlayers] = useState<LineupPlayer[]>(() =>
+    createPlayersForFormation('4-3-3')
+  );
+  const [substitutes, setSubstitutes] = useState<LineupSubstitute[]>([]);
+  const [selectedSlotId, setSelectedSlotId] = useState<string | null>(null);
+  const [isDirty, setIsDirty] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(() => searchParams.get('share') === '1');
+  const [mobileSquadOpen, setMobileSquadOpen] = useState(false);
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!id) return;
+    let active = true;
+
+    getLineup(id)
+      .then((found) => {
+        if (!active) return;
+        if (!found) {
+          setLoadError('Lineup not found on this device.');
+          return;
+        }
+        setLineupId(found.id);
+        setLineupName(found.name);
+        setOpponent(found.opponent ?? '');
+        setMatchDate(found.matchDate ?? '');
+        setNotes(found.notes ?? '');
+        setFormation(found.formation);
+        setOrientation(found.pitchOrientation);
+        setStartingPlayers(found.startingPlayers);
+        setSubstitutes(found.substitutes);
+        setIsDirty(false);
+        setLoadError(null);
+      })
+      .catch(() => {
+        if (active) setLoadError('Could not load lineup from local storage.');
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [id]);
+
+  useEffect(() => {
+    if (!isDirty) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [isDirty]);
+
+  const selectedPlayer =
+    startingPlayers.find((p) => p.slotId === selectedSlotId) ?? null;
+
+  const handleFormationChange = (nextFormation: FormationId) => {
+    setFormation(nextFormation);
+    setStartingPlayers((prev) => applyFormationToPlayers(nextFormation, prev));
+    setIsDirty(true);
+  };
+
+  const handleMovePlayer = (slotId: string, x: number, y: number) => {
+    setStartingPlayers((prev) =>
+      prev.map((player) =>
+        player.slotId === slotId ? { ...player, x, y } : player
+      )
+    );
+    setIsDirty(true);
+  };
+
+  const handleUpdateSelectedPlayer = (
+    patch: Partial<Pick<LineupPlayer, 'name' | 'shirtNumber'>>
+  ) => {
+    if (!selectedSlotId) return;
+    setStartingPlayers((prev) =>
+      prev.map((player) =>
+        player.slotId === selectedSlotId ? { ...player, ...patch } : player
+      )
+    );
+    setIsDirty(true);
+  };
+
+  const handleAssignSquadPlayer = (player: Player) => {
+    if (!selectedSlotId) return;
+    setStartingPlayers((prev) =>
+      prev.map((slot) =>
+        slot.slotId === selectedSlotId
+          ? {
+              ...slot,
+              playerId: player.id,
+              name: player.name,
+              shirtNumber: player.shirtNumber,
+            }
+          : slot
+      )
+    );
+    setIsDirty(true);
+  };
+
+  const handleAddToBench = (player: Player) => {
+    setSubstitutes((prev) => [
+      ...prev,
+      {
+        id: createId(),
+        playerId: player.id,
+        name: player.name,
+        shirtNumber: player.shirtNumber,
+        preferredPosition: player.preferredPosition,
+      },
+    ]);
+    setIsDirty(true);
+  };
+
+  const handleSwapWithSelected = (subId: string) => {
+    if (!selectedSlotId) return;
+    const starter = startingPlayers.find((p) => p.slotId === selectedSlotId);
+    const sub = substitutes.find((s) => s.id === subId);
+    if (!starter || !sub) return;
+
+    setStartingPlayers((prev) =>
+      prev.map((p) =>
+        p.slotId === selectedSlotId
+          ? {
+              ...p,
+              playerId: sub.playerId,
+              name: sub.name,
+              shirtNumber: sub.shirtNumber,
+            }
+          : p
+      )
+    );
+    setSubstitutes((prev) =>
+      prev.map((s) =>
+        s.id === subId
+          ? {
+              ...s,
+              playerId: starter.playerId,
+              name: starter.name,
+              shirtNumber: starter.shirtNumber,
+            }
+          : s
+      )
+    );
+    setIsDirty(true);
+  };
+
+  const handleSave = async () => {
+    setSaving(true);
+    try {
+      const saved = await saveLineup({
+        id: lineupId,
+        name: lineupName,
+        opponent,
+        matchDate,
+        notes,
+        formation,
+        pitchOrientation: orientation,
+        startingPlayers,
+        substitutes,
+      });
+      setLineupId(saved.id);
+      setIsDirty(false);
+      showToast('Lineup saved.', 'success');
+      if (!id) {
+        navigate(`/lineup/${saved.id}`, { replace: true });
+      }
+    } catch {
+      showToast('Could not save lineup to local storage.', 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleQuickAddPlayer = async (values: {
+    name: string;
+    shirtNumber: number;
+    preferredPosition?: PreferredPosition;
+  }) => {
+    await addPlayer(values);
+    showToast('Player added to squad.', 'success');
+  };
+
+  if (loadError) {
+    return (
+      <div className="rounded-[10px] border border-error/40 bg-error-subtle p-6 text-sm text-error space-y-3">
+        <p>{loadError}</p>
+        <Button variant="secondary" onClick={() => navigate('/')}>
+          Back to My Lineups
+        </Button>
+      </div>
+    );
+  }
+
+  return (
+    <section aria-labelledby="editor-heading" className="space-y-4">
+      {/* Header & Formation Bar */}
+      <div className="flex flex-col gap-3 rounded-[10px] border border-border bg-surface p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-[180px] flex-1">
+            <label htmlFor="lineup-name-input" className="sr-only">
+              Lineup name
+            </label>
+            <input
+              id="lineup-name-input"
+              type="text"
+              value={lineupName}
+              onChange={(e) => {
+                setLineupName(e.target.value);
+                setIsDirty(true);
+              }}
+              className="w-full rounded-[8px] border border-transparent bg-transparent px-1 py-0.5 text-xl font-semibold text-text-primary hover:border-border focus:border-primary focus:bg-surface focus:outline-none"
+            />
+            <div className="mt-0.5 flex flex-wrap items-center gap-2 px-1 text-xs text-text-secondary">
+              {opponent && <span>vs {opponent}</span>}
+              {matchDate && <span>{matchDate}</span>}
+              {isDirty && (
+                <span className="rounded-[4px] bg-warning-subtle px-1.5 py-0.5 font-medium text-warning">
+                  Unsaved changes
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setDetailsOpen(true)}
+            >
+              Details
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                setOrientation((prev) =>
+                  prev === 'vertical' ? 'horizontal' : 'vertical'
+                );
+                setIsDirty(true);
+              }}
+              aria-label={`Switch pitch orientation to ${
+                orientation === 'vertical' ? 'horizontal' : 'vertical'
+              }`}
+            >
+              <RotateCw className="h-4 w-4" aria-hidden="true" />
+              <span>{orientation === 'vertical' ? 'Vertical' : 'Horizontal'}</span>
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setShareOpen(true)}
+            >
+              <Share2 className="h-4 w-4" aria-hidden="true" />
+              <span>Share</span>
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={handleSave}
+              disabled={saving}
+            >
+              <Save className="h-4 w-4" aria-hidden="true" />
+              <span>{saving ? 'Saving...' : 'Save'}</span>
+            </Button>
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <span id="editor-heading" className="text-xs font-medium text-text-secondary">
+            Formation
+          </span>
+          <FormationSelector value={formation} onChange={handleFormationChange} />
+        </div>
+      </div>
+
+      {/* Desktop 70/30 layout, Mobile single column */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,7fr)_minmax(300px,3fr)] lg:items-start">
+        {/* Main Tactical Pitch */}
+        <div className="rounded-[10px] border border-border bg-surface p-3 sm:p-4">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-text-secondary">
+            <span>
+              Starting XI: <strong className="text-text-primary">{startingPlayers.length}/11</strong>
+            </span>
+            <span>
+              {selectedPlayer
+                ? `Selected: #${selectedPlayer.shirtNumber} ${selectedPlayer.name} — tap pitch or use arrow keys to move`
+                : 'Drag players or tap a player to select'}
+            </span>
+          </div>
+
+          <TacticalPitch
+            players={startingPlayers}
+            orientation={orientation}
+            selectedSlotId={selectedSlotId}
+            onSelectPlayer={setSelectedSlotId}
+            onMovePlayer={handleMovePlayer}
+          />
+        </div>
+
+        {/* Secondary Sidebar: Selected Player, Squad Picker, Bench */}
+        <div className="space-y-4">
+          {selectedPlayer && (
+            <div className="rounded-[10px] border border-border bg-surface p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-[15px] font-semibold text-text-primary">
+                  Selected ({selectedPlayer.role ?? 'Starter'})
+                </h2>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setSelectedSlotId(null)}
+                >
+                  Done
+                </Button>
+              </div>
+              <div className="grid grid-cols-[80px_1fr] gap-2.5">
+                <Input
+                  id="selected-player-number"
+                  label="Number"
+                  type="number"
+                  min={1}
+                  max={99}
+                  value={selectedPlayer.shirtNumber}
+                  onChange={(e) => {
+                    const num = Number.parseInt(e.target.value, 10);
+                    if (!Number.isNaN(num) && num >= 1 && num <= 99) {
+                      handleUpdateSelectedPlayer({ shirtNumber: num });
+                    }
+                  }}
+                />
+                <Input
+                  id="selected-player-name"
+                  label="Name"
+                  value={selectedPlayer.name}
+                  maxLength={32}
+                  onChange={(e) =>
+                    handleUpdateSelectedPlayer({ name: e.target.value })
+                  }
+                />
+              </div>
+            </div>
+          )}
+
+          {/* Mobile collapsible toggle for Squad Picker */}
+          <div className="lg:hidden">
+            <Button
+              variant="secondary"
+              className="w-full justify-between"
+              onClick={() => setMobileSquadOpen((open) => !open)}
+              aria-expanded={mobileSquadOpen}
+            >
+              <span className="flex items-center gap-2">
+                <Users className="h-4 w-4" aria-hidden="true" />
+                <span>Squad selection ({squad.length})</span>
+              </span>
+              {mobileSquadOpen ? (
+                <ChevronUp className="h-4 w-4" aria-hidden="true" />
+              ) : (
+                <ChevronDown className="h-4 w-4" aria-hidden="true" />
+              )}
+            </Button>
+          </div>
+
+          <div className={mobileSquadOpen ? 'block' : 'hidden lg:block'}>
+            <SquadPicker
+              squad={squad}
+              startingPlayers={startingPlayers}
+              substitutes={substitutes}
+              selectedPitchSlotId={selectedSlotId}
+              onAssignToPitchSlot={handleAssignSquadPlayer}
+              onAddToBench={handleAddToBench}
+              onQuickAddSquadPlayer={() => setQuickAddOpen(true)}
+            />
+          </div>
+
+          <BenchPanel
+            substitutes={substitutes}
+            selectedPitchSlotId={selectedSlotId}
+            onAddSubstitute={(name, shirtNumber) => {
+              setSubstitutes((prev) => [
+                ...prev,
+                { id: createId(), name, shirtNumber },
+              ]);
+              setIsDirty(true);
+            }}
+            onSwapWithSelected={handleSwapWithSelected}
+            onRemoveSubstitute={(subId) => {
+              setSubstitutes((prev) => prev.filter((s) => s.id !== subId));
+              setIsDirty(true);
+            }}
+          />
+        </div>
+      </div>
+
+      {/* Lineup Details Dialog */}
+      <Dialog
+        open={detailsOpen}
+        onClose={() => setDetailsOpen(false)}
+        title="Lineup details"
+      >
+        <div className="space-y-4">
+          <Input
+            id="details-opponent"
+            label="Opponent (optional)"
+            value={opponent}
+            onChange={(e) => {
+              setOpponent(e.target.value);
+              setIsDirty(true);
+            }}
+            placeholder="e.g. Rovers U14"
+          />
+          <Input
+            id="details-match-date"
+            label="Match date (optional)"
+            type="date"
+            value={matchDate}
+            onChange={(e) => {
+              setMatchDate(e.target.value);
+              setIsDirty(true);
+            }}
+          />
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="details-notes" className="text-[13px] font-medium text-text-primary">
+              Tactical notes (optional)
+            </label>
+            <textarea
+              id="details-notes"
+              rows={3}
+              value={notes}
+              onChange={(e) => {
+                setNotes(e.target.value);
+                setIsDirty(true);
+              }}
+              placeholder="High press on goal kicks, set-piece reminders..."
+              className="w-full rounded-[8px] border border-border bg-surface px-3 py-2 text-sm text-text-primary placeholder:text-text-muted focus:border-primary"
+            />
+          </div>
+          <div className="flex justify-end">
+            <Button variant="primary" onClick={() => setDetailsOpen(false)}>
+              Done
+            </Button>
+          </div>
+        </div>
+      </Dialog>
+
+      <PlayerFormDialog
+        open={quickAddOpen}
+        onClose={() => setQuickAddOpen(false)}
+        onSubmit={handleQuickAddPlayer}
+        existingPlayers={squad}
+      />
+
+      <ShareDialog
+        open={shareOpen}
+        onClose={() => {
+          setShareOpen(false);
+          if (searchParams.has('share')) {
+            searchParams.delete('share');
+            setSearchParams(searchParams, { replace: true });
+          }
+        }}
+        lineup={{
+          name: lineupName,
+          opponent,
+          matchDate,
+          formation,
+          pitchOrientation: orientation,
+          startingPlayers,
+          substitutes,
+          notes,
+        }}
+      />
+    </section>
+  );
+}
