@@ -18,26 +18,46 @@ describe('IndexedDB persistence', () => {
     await db.lineups.clear();
   });
 
-  it('creates, updates, lists, and deletes squad players', async () => {
-    const p1 = await addPlayer({ name: 'Maya', shirtNumber: 10, preferredPosition: 'MID' });
-    const p2 = await addPlayer({ name: 'Liam', shirtNumber: 1, preferredPosition: 'GK' });
+  it('creates, updates, lists, and deletes squad players with multi-positions', async () => {
+    const p1 = await addPlayer({
+      name: 'Maya',
+      shirtNumber: 10,
+      preferredPositions: ['CAM', 'CM', 'RW'],
+    });
+    const p2 = await addPlayer({
+      name: 'Liam',
+      shirtNumber: 1,
+      preferredPositions: ['GK'],
+    });
 
     const all = await listPlayers();
     expect(all.map((p) => p.name)).toEqual(['Liam', 'Maya']);
+    expect(all[1]?.preferredPositions).toEqual(['CAM', 'CM', 'RW']);
 
-    await updatePlayer(p1.id, { name: 'Maya S.', shirtNumber: 8, preferredPosition: 'MID' });
+    await updatePlayer(p1.id, {
+      name: 'Maya S.',
+      shirtNumber: 8,
+      preferredPositions: ['CM', 'CDM'],
+    });
     const updated = await listPlayers();
-    expect(updated.find((p) => p.id === p1.id)?.shirtNumber).toBe(8);
+    const maya = updated.find((p) => p.id === p1.id);
+    expect(maya?.shirtNumber).toBe(8);
+    expect(maya?.preferredPositions).toEqual(['CM', 'CDM']);
 
     await deletePlayer(p2.id);
     expect(await listPlayers()).toHaveLength(1);
   });
 
   it('saves lineups with player snapshots independent of squad deletions', async () => {
-    const player = await addPlayer({ name: 'Noah', shirtNumber: 9, preferredPosition: 'FWD' });
+    const player = await addPlayer({
+      name: 'Noah',
+      shirtNumber: 9,
+      preferredPositions: ['ST'],
+    });
     const starters = createPlayersForFormation('4-3-3');
     starters[9] = {
       ...starters[9]!,
+      isEmpty: false,
       playerId: player.id,
       name: player.name,
       shirtNumber: player.shirtNumber,

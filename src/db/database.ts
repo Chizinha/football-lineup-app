@@ -1,6 +1,7 @@
 import Dexie, { type Table } from 'dexie';
+import { migrateLegacyPosition, normalizeRoleCode } from '@/formations/roles';
 import { createId } from '@/lib/utils';
-import type { Lineup, Player, PreferredPosition } from '@/types';
+import type { Lineup, Player, PositionCode } from '@/types';
 
 export class FootballLineupDatabase extends Dexie {
   players!: Table<Player, string>;
@@ -12,6 +13,47 @@ export class FootballLineupDatabase extends Dexie {
       players: 'id, name, shirtNumber, preferredPosition, updatedAt',
       lineups: 'id, name, formation, updatedAt',
     });
+
+    this.version(2)
+      .stores({
+        players: 'id, name, shirtNumber, updatedAt',
+        lineups: 'id, name, formation, updatedAt',
+      })
+      .upgrade(async (tx) => {
+        await tx
+          .table('players')
+          .toCollection()
+          .modify((player: Record<string, unknown>) => {
+            if (!Array.isArray(player.preferredPositions)) {
+              player.preferredPositions = migrateLegacyPosition(
+                typeof player.preferredPosition === 'string'
+                  ? player.preferredPosition
+                  : undefined
+              );
+            }
+            delete player.preferredPosition;
+          });
+
+        await tx
+          .table('lineups')
+          .toCollection()
+          .modify((lineup: Record<string, unknown>) => {
+            if (Array.isArray(lineup.startingPlayers)) {
+              lineup.startingPlayers = lineup.startingPlayers.map((slot) => {
+                if (typeof slot !== 'object' || slot === null) return slot;
+                const record = slot as Record<string, unknown>;
+                const normalizedRole =
+                  typeof record.role === 'string'
+                    ? normalizeRoleCode(record.role)
+                    : undefined;
+                return {
+                  ...record,
+                  ...(normalizedRole ? { role: normalizedRole } : {}),
+                };
+              });
+            }
+          });
+      });
   }
 }
 
@@ -24,7 +66,7 @@ export function isIndexedDBSupported(): boolean {
 export interface PlayerInput {
   name: string;
   shirtNumber: number;
-  preferredPosition?: PreferredPosition;
+  preferredPositions?: PositionCode[];
 }
 
 export async function listPlayers(): Promise<Player[]> {
@@ -37,7 +79,7 @@ export async function addPlayer(input: PlayerInput): Promise<Player> {
     id: createId(),
     name: input.name.trim(),
     shirtNumber: input.shirtNumber,
-    preferredPosition: input.preferredPosition,
+    preferredPositions: input.preferredPositions ?? [],
     createdAt: now,
     updatedAt: now,
   };
@@ -54,9 +96,11 @@ export async function updatePlayer(id: string, input: PlayerInput): Promise<Play
     ...existing,
     name: input.name.trim(),
     shirtNumber: input.shirtNumber,
-    preferredPosition: input.preferredPosition,
+    preferredPositions: input.preferredPositions ?? [],
+    createdAt: existing.createdAt,
     updatedAt: new Date().toISOString(),
   };
+  delete updated.preferredPosition;
   await db.players.put(updated);
   return updated;
 }
@@ -66,8 +110,7 @@ export async function deletePlayer(id: string): Promise<void> {
 }
 
 export async function listLineups(): Promise<Lineup[]> {
-  const items = await db.lineups.orderBy('updatedAt').reverse().toArray();
-  return items;
+  return db.lineups.orderBy('updatedAt').reverse().toArray();
 }
 
 export async function getLineup(id: string): Promise<Lineup | undefined> {

@@ -6,6 +6,7 @@ import type { LineupSubstitute } from '@/types';
 interface BenchPanelProps {
   substitutes: LineupSubstitute[];
   selectedPitchSlotId: string | null;
+  selectedSlotIsEmpty?: boolean;
   onAddSubstitute?: (name: string, shirtNumber: number) => void;
   onSwapWithSelected?: (subId: string) => void;
   onRemoveSubstitute?: (subId: string) => void;
@@ -15,6 +16,7 @@ interface BenchPanelProps {
 export function BenchPanel({
   substitutes,
   selectedPitchSlotId,
+  selectedSlotIsEmpty = false,
   onAddSubstitute,
   onSwapWithSelected,
   onRemoveSubstitute,
@@ -45,7 +47,9 @@ export function BenchPanel({
           </h2>
           <p className="text-xs text-text-secondary">
             {selectedPitchSlotId
-              ? 'Select a substitute to swap with the selected starter.'
+              ? selectedSlotIsEmpty
+                ? 'Place a substitute into the selected open slot.'
+                : 'Select a substitute to swap with the selected starter.'
               : 'Unlimited bench players.'}
           </p>
         </div>
@@ -109,14 +113,16 @@ export function BenchPanel({
                 <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-border bg-surface text-xs font-bold text-text-primary">
                   {sub.shirtNumber}
                 </span>
-                <span className="truncate text-sm font-medium text-text-primary">
-                  {sub.name}
-                </span>
-                {sub.preferredPosition && (
-                  <span className="rounded-[4px] bg-surface-secondary px-1.5 py-0.5 text-[11px] font-medium text-text-secondary">
-                    {sub.preferredPosition}
+                <div className="min-w-0">
+                  <span className="block truncate text-sm font-medium text-text-primary">
+                    {sub.name}
                   </span>
-                )}
+                  {sub.preferredPositions && sub.preferredPositions.length > 0 && (
+                    <span className="text-[11px] text-text-secondary">
+                      {sub.preferredPositions.join(' · ')}
+                    </span>
+                  )}
+                </div>
               </div>
 
               {!readOnly && (
@@ -126,10 +132,14 @@ export function BenchPanel({
                       variant="ghost"
                       size="sm"
                       onClick={() => onSwapWithSelected(sub.id)}
-                      aria-label={`Swap ${sub.name} into starting lineup`}
+                      aria-label={
+                        selectedSlotIsEmpty
+                          ? `Move ${sub.name} into open starting slot`
+                          : `Swap ${sub.name} into starting lineup`
+                      }
                     >
                       <ArrowLeftRight className="h-4 w-4" aria-hidden="true" />
-                      <span>Swap</span>
+                      <span>{selectedSlotIsEmpty ? 'Start' : 'Swap'}</span>
                     </Button>
                   )}
                   {onRemoveSubstitute && (

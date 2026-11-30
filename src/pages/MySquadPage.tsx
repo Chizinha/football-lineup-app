@@ -12,9 +12,15 @@ import {
   isIndexedDBSupported,
   updatePlayer,
 } from '@/db/database';
-import type { Player, PreferredPosition } from '@/types';
+import { POSITION_METADATA } from '@/formations/roles';
+import { cn } from '@/lib/utils';
+import type { Player, PositionCode } from '@/types';
 
 type SortKey = 'number' | 'name' | 'position';
+
+const POSITION_ORDER = new Map<PositionCode, number>(
+  POSITION_METADATA.map((meta, idx) => [meta.code, idx])
+);
 
 export function MySquadPage() {
   const { showToast } = useToast();
@@ -37,18 +43,20 @@ export function MySquadPage() {
           (p) =>
             p.name.toLowerCase().includes(q) ||
             String(p.shirtNumber).includes(q) ||
-            (p.preferredPosition?.toLowerCase().includes(q) ?? false)
+            (p.preferredPositions ?? []).some((pos) =>
+              pos.toLowerCase().includes(q)
+            )
         )
       : players;
 
     return [...filtered].sort((a, b) => {
       if (sortBy === 'name') return a.name.localeCompare(b.name);
       if (sortBy === 'position') {
-        const posOrder: Record<string, number> = { GK: 1, DEF: 2, MID: 3, FWD: 4 };
-        const diff =
-          (posOrder[a.preferredPosition ?? ''] ?? 99) -
-          (posOrder[b.preferredPosition ?? ''] ?? 99);
-        return diff !== 0 ? diff : a.shirtNumber - b.shirtNumber;
+        const aPrimary = a.preferredPositions?.[0];
+        const bPrimary = b.preferredPositions?.[0];
+        const aOrder = aPrimary ? (POSITION_ORDER.get(aPrimary) ?? 99) : 99;
+        const bOrder = bPrimary ? (POSITION_ORDER.get(bPrimary) ?? 99) : 99;
+        return aOrder !== bOrder ? aOrder - bOrder : a.shirtNumber - b.shirtNumber;
       }
       return a.shirtNumber - b.shirtNumber;
     });
@@ -57,7 +65,7 @@ export function MySquadPage() {
   const handleSavePlayer = async (values: {
     name: string;
     shirtNumber: number;
-    preferredPosition?: PreferredPosition;
+    preferredPositions: PositionCode[];
   }) => {
     if (editingPlayer) {
       await updatePlayer(editingPlayer.id, values);
@@ -120,7 +128,7 @@ export function MySquadPage() {
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search by name, number, position..."
+              placeholder="Search by name, number, position (e.g. RW)..."
               aria-label="Search squad players"
               className="min-h-[44px] w-full rounded-[8px] border border-border bg-surface pl-9 pr-3 text-sm text-text-primary placeholder:text-text-muted focus:border-primary"
             />
@@ -138,7 +146,7 @@ export function MySquadPage() {
             >
               <option value="number">Shirt number</option>
               <option value="name">Name</option>
-              <option value="position">Position</option>
+              <option value="position">Primary position</option>
             </select>
           </div>
         </div>
@@ -153,7 +161,7 @@ export function MySquadPage() {
             Your squad is empty
           </h2>
           <p className="mx-auto mt-1 max-w-sm text-sm text-text-secondary">
-            Add your players once so you can quickly place them into any 11-a-side lineup.
+            Add your players with their preferred positions (e.g. RW, CM, CB) to enable one-tap placement and auto-fill.
           </p>
           <div className="mt-5">
             <Button
@@ -174,51 +182,66 @@ export function MySquadPage() {
         </div>
       ) : (
         <ul className="divide-y divide-border rounded-[10px] border border-border bg-surface">
-          {filteredAndSorted.map((player) => (
-            <li
-              key={player.id}
-              className="flex min-h-[60px] items-center justify-between gap-3 px-4 py-2.5"
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border bg-bg text-sm font-bold text-text-primary">
-                  {player.shirtNumber}
-                </span>
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-semibold text-text-primary">
-                    {player.name}
-                  </p>
-                  {player.preferredPosition && (
-                    <span className="inline-block rounded-[4px] bg-surface-secondary px-1.5 py-0.5 text-[11px] font-medium text-text-secondary">
-                      {player.preferredPosition}
-                    </span>
-                  )}
+          {filteredAndSorted.map((player) => {
+            const positions = player.preferredPositions ?? [];
+            return (
+              <li
+                key={player.id}
+                className="flex min-h-[60px] items-center justify-between gap-3 px-4 py-2.5"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border bg-bg text-sm font-bold text-text-primary">
+                    {player.shirtNumber}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-semibold text-text-primary">
+                      {player.name}
+                    </p>
+                    {positions.length > 0 && (
+                      <div className="mt-0.5 flex flex-wrap gap-1">
+                        {positions.map((pos, idx) => (
+                          <span
+                            key={pos}
+                            className={cn(
+                              'inline-block rounded-[4px] px-1.5 py-0.5 text-[11px] font-medium',
+                              idx === 0
+                                ? 'bg-primary-subtle text-primary'
+                                : 'bg-surface-secondary text-text-secondary'
+                            )}
+                          >
+                            {pos}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
 
-              <div className="flex items-center gap-1 shrink-0">
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  onClick={() => {
-                    setEditingPlayer(player);
-                    setFormOpen(true);
-                  }}
-                  aria-label={`Edit ${player.name}`}
-                >
-                  <Pencil className="h-4 w-4" aria-hidden="true" />
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  onClick={() => setDeletingPlayer(player)}
-                  aria-label={`Delete ${player.name}`}
-                  className="text-text-secondary hover:text-error"
-                >
-                  <Trash2 className="h-4 w-4" aria-hidden="true" />
-                </Button>
-              </div>
-            </li>
-          ))}
+                <div className="flex items-center gap-1 shrink-0">
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    onClick={() => {
+                      setEditingPlayer(player);
+                      setFormOpen(true);
+                    }}
+                    aria-label={`Edit ${player.name}`}
+                  >
+                    <Pencil className="h-4 w-4" aria-hidden="true" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    onClick={() => setDeletingPlayer(player)}
+                    aria-label={`Delete ${player.name}`}
+                    className="text-text-secondary hover:text-error"
+                  >
+                    <Trash2 className="h-4 w-4" aria-hidden="true" />
+                  </Button>
+                </div>
+              </li>
+            );
+          })}
         </ul>
       )}
 

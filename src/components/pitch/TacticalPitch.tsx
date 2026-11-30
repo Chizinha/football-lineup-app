@@ -1,4 +1,6 @@
 import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { AlertTriangle, Plus } from 'lucide-react';
+import { getPositionFamiliarity, resolveRoleFromCoords } from '@/formations/roles';
 import {
   clampPosition,
   clientPointToDisplayPercent,
@@ -6,14 +8,17 @@ import {
   toDisplayCoords,
 } from '@/lib/coordinates';
 import { cn } from '@/lib/utils';
-import type { LineupPlayer, PitchOrientation } from '@/types';
+import type { LineupPlayer, PitchOrientation, PositionCode } from '@/types';
 import { PitchMarkings } from './PitchMarkings';
 
 interface TacticalPitchProps {
   players: LineupPlayer[];
   orientation: PitchOrientation;
   selectedSlotId: string | null;
+  swapSourceSlotId?: string | null;
+  playerPositionsById?: Map<string, PositionCode[]>;
   onSelectPlayer: (slotId: string | null) => void;
+  onSwapSlot?: (targetSlotId: string) => void;
   onMovePlayer: (slotId: string, x: number, y: number) => void;
   readOnly?: boolean;
 }
@@ -32,7 +37,10 @@ export function TacticalPitch({
   players,
   orientation,
   selectedSlotId,
+  swapSourceSlotId = null,
+  playerPositionsById,
   onSelectPlayer,
+  onSwapSlot,
   onMovePlayer,
   readOnly = false,
 }: TacticalPitchProps) {
@@ -40,11 +48,21 @@ export function TacticalPitch({
   const [dragState, setDragState] = useState<DragState | null>(null);
   const suppressNextClickRef = useRef(false);
 
+  const isSwapMode = Boolean(swapSourceSlotId) && !readOnly;
+
+  const handleMarkerClickSelection = (slotId: string) => {
+    if (isSwapMode && onSwapSlot && swapSourceSlotId !== slotId) {
+      onSwapSlot(slotId);
+      return;
+    }
+    onSelectPlayer(selectedSlotId === slotId ? null : slotId);
+  };
+
   const handleMarkerPointerDown = (
     event: PointerEvent<HTMLButtonElement>,
     slotId: string
   ) => {
-    if (readOnly) return;
+    if (readOnly || isSwapMode) return;
     if (event.button !== 0 && event.pointerType === 'mouse') return;
 
     event.stopPropagation();
@@ -86,8 +104,7 @@ export function TacticalPitch({
   };
 
   const handleMarkerPointerUp = (
-    event: PointerEvent<HTMLButtonElement>,
-    slotId: string
+    event: PointerEvent<HTMLButtonElement>
   ) => {
     if (!dragState || dragState.pointerId !== event.pointerId) return;
 
@@ -97,8 +114,6 @@ export function TacticalPitch({
 
     if (dragState.hasMoved) {
       suppressNextClickRef.current = true;
-    } else {
-      onSelectPlayer(selectedSlotId === slotId ? null : slotId);
     }
 
     setDragState(null);
@@ -111,7 +126,7 @@ export function TacticalPitch({
   };
 
   const handlePitchClick = (event: React.MouseEvent<HTMLDivElement>) => {
-    if (readOnly) return;
+    if (readOnly || isSwapMode) return;
     if (suppressNextClickRef.current) {
       suppressNextClickRef.current = false;
       return;
@@ -181,16 +196,35 @@ export function TacticalPitch({
           orientation === 'vertical'
             ? 'aspect-[68/105] max-w-[520px]'
             : 'aspect-[105/68] max-w-[820px]',
-          selectedSlotId && !readOnly && 'cursor-crosshair'
+          selectedSlotId && !readOnly && !isSwapMode && 'cursor-crosshair'
         )}
       >
         <PitchMarkings orientation={orientation} />
 
         {players.map((player) => {
           const display = toDisplayCoords(player.x, player.y, orientation);
+          const role = player.role ?? resolveRoleFromCoords(player.x, player.y);
           const isSelected = selectedSlotId === player.slotId;
+          const isSwapSource = swapSourceSlotId === player.slotId;
+          const isSwapTarget = isSwapMode && !isSwapSource;
           const isDragging = dragState?.slotId === player.slotId && dragState.hasMoved;
-          const isGoalkeeper = player.role === 'GK';
+          const isGoalkeeper = role === 'GK';
+
+          const preferredPositions = player.playerId
+            ? playerPositionsById?.get(player.playerId)
+            : undefined;
+          const familiarity = player.isEmpty
+            ? 'unknown'
+            : getPositionFamiliarity(preferredPositions, role);
+          const isOutOfPosition = familiarity === 'out-of-position';
+
+          const ariaLabel = player.isEmpty
+            ? `Empty ${role} position${isSelected ? ', selected' : ''}${
+                isSwapTarget ? ', tap to swap here' : ''
+              }`
+            : `${player.name}, shirt number ${player.shirtNumber ?? ''}, ${role}${
+                isOutOfPosition ? ', out of preferred position' : ''
+              }${isSelected ? ', selected' : ''}`;
 
           return (
             <button
@@ -198,56 +232,89 @@ export function TacticalPitch({
               type="button"
               onPointerDown={(e) => handleMarkerPointerDown(e, player.slotId)}
               onPointerMove={handleMarkerPointerMove}
-              onPointerUp={(e) => handleMarkerPointerUp(e, player.slotId)}
+              onPointerUp={handleMarkerPointerUp}
               onPointerCancel={handleMarkerPointerCancel}
               onKeyDown={(e) => handleMarkerKeyDown(e, player)}
               onClick={(e) => {
                 e.stopPropagation();
                 if (suppressNextClickRef.current) {
                   suppressNextClickRef.current = false;
+                  return;
                 }
+                handleMarkerClickSelection(player.slotId);
               }}
               style={{
                 left: `${display.x}%`,
                 top: `${display.y}%`,
                 touchAction: readOnly ? 'auto' : 'none',
               }}
-              aria-label={`${player.name}, shirt number ${player.shirtNumber}${
-                player.role ? `, ${player.role}` : ''
-              }${isSelected ? ', selected' : ''}`}
+              aria-label={ariaLabel}
               aria-pressed={isSelected}
               className={cn(
                 'group absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center',
                 'min-h-[44px] min-w-[44px] justify-center focus-visible:outline-none',
-                !readOnly && 'cursor-grab active:cursor-grabbing',
+                !readOnly && !isSwapMode && 'cursor-grab active:cursor-grabbing',
+                isSwapTarget && 'cursor-pointer',
                 isDragging && 'z-20 scale-105',
-                isSelected && !isDragging && 'z-10'
+                (isSelected || isSwapSource) && !isDragging && 'z-10'
               )}
             >
-              {/* Circular player badge */}
-              <span
-                className={cn(
-                  'flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full border text-sm sm:text-[15px] font-bold transition-shadow duration-150',
-                  isGoalkeeper
-                    ? 'bg-primary-subtle text-primary border-primary'
-                    : 'bg-surface text-text-primary border-border',
-                  isSelected && 'ring-3 ring-white shadow-md',
-                  isDragging && 'shadow-lg ring-3 ring-white',
-                  !isSelected && !isDragging && 'shadow-sm group-hover:shadow-md'
-                )}
-              >
-                {player.shirtNumber}
-              </span>
+              {player.isEmpty ? (
+                <>
+                  <span
+                    className={cn(
+                      'flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full border-2 border-dashed text-white transition-all duration-150',
+                      isGoalkeeper
+                        ? 'border-primary-subtle bg-primary/40'
+                        : 'border-white/85 bg-pitch-outline/55',
+                      isSelected && 'ring-3 ring-white bg-primary/65',
+                      isSwapTarget && 'ring-2 ring-white/90 scale-105'
+                    )}
+                  >
+                    <Plus className="h-4 w-4" aria-hidden="true" />
+                  </span>
+                  <span className="mt-0.5 rounded-[4px] bg-text-primary/75 px-1.5 py-0.5 text-[11px] font-semibold leading-tight text-white">
+                    {role}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span
+                    className={cn(
+                      'relative flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full border text-sm sm:text-[15px] font-bold transition-shadow duration-150',
+                      isGoalkeeper
+                        ? 'bg-primary-subtle text-primary border-primary'
+                        : 'bg-surface text-text-primary border-border',
+                      (isSelected || isSwapSource) && 'ring-3 ring-white shadow-md',
+                      isSwapTarget && 'ring-2 ring-primary-subtle shadow-md',
+                      isDragging && 'shadow-lg ring-3 ring-white',
+                      !isSelected && !isDragging && 'shadow-sm group-hover:shadow-md'
+                    )}
+                  >
+                    {player.shirtNumber ?? '?'}
+                    {isOutOfPosition && (
+                      <span
+                        title={`${player.name} is out of preferred position (${role})`}
+                        className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-warning text-white shadow-xs"
+                      >
+                        <AlertTriangle className="h-2.5 w-2.5" aria-hidden="true" />
+                      </span>
+                    )}
+                  </span>
 
-              {/* External readable player name */}
-              <span
-                className={cn(
-                  'mt-0.5 max-w-[84px] truncate rounded-[4px] px-1.5 py-0.5 text-[11px] sm:text-xs font-semibold leading-tight',
-                  'bg-text-primary/85 text-white shadow-xs'
-                )}
-              >
-                {player.name}
-              </span>
+                  <span
+                    className={cn(
+                      'mt-0.5 flex max-w-[96px] items-center gap-1 rounded-[4px] px-1.5 py-0.5 text-[11px] sm:text-xs font-semibold leading-tight shadow-xs',
+                      'bg-text-primary/85 text-white'
+                    )}
+                  >
+                    <span className="truncate">{player.name}</span>
+                    <span className="shrink-0 text-[10px] font-medium text-white/75">
+                      {role}
+                    </span>
+                  </span>
+                </>
+              )}
             </button>
           );
         })}

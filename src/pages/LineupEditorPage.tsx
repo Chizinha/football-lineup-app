@@ -1,7 +1,19 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { ChevronDown, ChevronUp, RotateCw, Save, Share2, Users } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowDownToLine,
+  ArrowLeftRight,
+  ChevronDown,
+  ChevronUp,
+  RotateCw,
+  Save,
+  Share2,
+  Sparkles,
+  UserMinus,
+  Users,
+} from 'lucide-react';
 import { BenchPanel } from '@/components/pitch/BenchPanel';
 import { FormationSelector } from '@/components/pitch/FormationSelector';
 import { TacticalPitch } from '@/components/pitch/TacticalPitch';
@@ -14,17 +26,27 @@ import { Input } from '@/components/ui/Input';
 import { useToast } from '@/components/ui/Toast';
 import { addPlayer, db, getLineup, saveLineup } from '@/db/database';
 import {
+  fillAllEmptyPositions,
+  findBestFreeSlotForPlayer,
+} from '@/formations/autoAssign';
+import {
   applyFormationToPlayers,
+  clearPitchSlot,
   createPlayersForFormation,
 } from '@/formations/presets';
-import { createId } from '@/lib/utils';
+import {
+  getPositionFamiliarity,
+  getPositionLabel,
+  resolveRoleFromCoords,
+} from '@/formations/roles';
+import { cn, createId } from '@/lib/utils';
 import type {
   FormationId,
   LineupPlayer,
   LineupSubstitute,
   PitchOrientation,
   Player,
-  PreferredPosition,
+  PositionCode,
 } from '@/types';
 
 export function LineupEditorPage() {
@@ -43,6 +65,14 @@ function LineupEditorInner({ id }: { id: string | undefined }) {
     [] as Player[]
   );
 
+  const playerPositionsById = useMemo(() => {
+    const map = new Map<string, PositionCode[]>();
+    for (const player of squad) {
+      map.set(player.id, player.preferredPositions ?? []);
+    }
+    return map;
+  }, [squad]);
+
   const [lineupId, setLineupId] = useState<string | undefined>(id);
   const [lineupName, setLineupName] = useState('Matchday Lineup');
   const [opponent, setOpponent] = useState('');
@@ -55,6 +85,7 @@ function LineupEditorInner({ id }: { id: string | undefined }) {
   );
   const [substitutes, setSubstitutes] = useState<LineupSubstitute[]>([]);
   const [selectedSlotId, setSelectedSlotId] = useState<string | null>(null);
+  const [swapSourceSlotId, setSwapSourceSlotId] = useState<string | null>(null);
   const [isDirty, setIsDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -104,32 +135,128 @@ function LineupEditorInner({ id }: { id: string | undefined }) {
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
   }, [isDirty]);
 
-  const selectedPlayer =
+  const selectedSlot =
     startingPlayers.find((p) => p.slotId === selectedSlotId) ?? null;
+  const assignedCount = startingPlayers.filter((p) => !p.isEmpty).length;
+  const hasEmptyPitchSlot = assignedCount < 11;
+
+  const selectedRole = selectedSlot
+    ? (selectedSlot.role ?? resolveRoleFromCoords(selectedSlot.x, selectedSlot.y))
+    : undefined;
+  const selectedFamiliarity =
+    selectedSlot && !selectedSlot.isEmpty && selectedSlot.playerId
+      ? getPositionFamiliarity(
+          playerPositionsById.get(selectedSlot.playerId),
+          selectedRole
+        )
+      : 'unknown';
 
   const handleFormationChange = (nextFormation: FormationId) => {
     setFormation(nextFormation);
     setStartingPlayers((prev) => applyFormationToPlayers(nextFormation, prev));
+    setSwapSourceSlotId(null);
     setIsDirty(true);
   };
 
   const handleMovePlayer = (slotId: string, x: number, y: number) => {
+    const nextRole = resolveRoleFromCoords(x, y);
     setStartingPlayers((prev) =>
       prev.map((player) =>
-        player.slotId === slotId ? { ...player, x, y } : player
+        player.slotId === slotId ? { ...player, x, y, role: nextRole } : player
       )
     );
     setIsDirty(true);
   };
 
-  const handleUpdateSelectedPlayer = (
+  const handleSwapPitchSlots = (targetSlotId: string) => {
+    if (!swapSourceSlotId || swapSourceSlotId === targetSlotId) {
+      setSwapSourceSlotId(null);
+      return;
+    }
+
+    setStartingPlayers((prev) => {
+      const source = prev.find((s) => s.slotId === swapSourceSlotId);
+      const target = prev.find((s) => s.slotId === targetSlotId);
+      if (!source || !target) return prev;
+
+      return prev.map((slot) => {
+        if (slot.slotId === source.slotId) {
+          return {
+            ...slot,
+            isEmpty: target.isEmpty,
+            playerId: target.playerId,
+            name: target.name,
+            shirtNumber: target.shirtNumber,
+          };
+        }
+        if (slot.slotId === target.slotId) {
+          return {
+            ...slot,
+            isEmpty: source.isEmpty,
+            playerId: source.playerId,
+            name: source.name,
+            shirtNumber: source.shirtNumber,
+          };
+        }
+        return slot;
+      });
+    });
+
+    setSwapSourceSlotId(null);
+    setSelectedSlotId(targetSlotId);
+    setIsDirty(true);
+    showToast('Swapped positions.', 'success');
+  };
+
+  const handleRemoveFromSlot = (slotId: string) => {
+    setStartingPlayers((prev) =>
+      prev.map((slot) => (slot.slotId === slotId ? clearPitchSlot(slot) : slot))
+    );
+    setSwapSourceSlotId(null);
+    setIsDirty(true);
+    showToast('Player removed from position.', 'info');
+  };
+
+  const handleMoveStarterToBench = (slotId: string) => {
+    const slot = startingPlayers.find((s) => s.slotId === slotId);
+    if (!slot || slot.isEmpty) return;
+
+    const positions = slot.playerId ? playerPositionsById.get(slot.playerId) : undefined;
+    setSubstitutes((prev) => [
+      ...prev,
+      {
+        id: createId(),
+        playerId: slot.playerId,
+        name: slot.name || 'Player',
+        shirtNumber: slot.shirtNumber ?? 12,
+        preferredPositions: positions,
+      },
+    ]);
+    setStartingPlayers((prev) =>
+      prev.map((s) => (s.slotId === slotId ? clearPitchSlot(s) : s))
+    );
+    setSwapSourceSlotId(null);
+    setIsDirty(true);
+    showToast(`Moved ${slot.name} to bench.`, 'info');
+  };
+
+  const handleUpdateSelectedSlot = (
     patch: Partial<Pick<LineupPlayer, 'name' | 'shirtNumber'>>
   ) => {
     if (!selectedSlotId) return;
     setStartingPlayers((prev) =>
-      prev.map((player) =>
-        player.slotId === selectedSlotId ? { ...player, ...patch } : player
-      )
+      prev.map((player) => {
+        if (player.slotId !== selectedSlotId) return player;
+        const nextName = patch.name !== undefined ? patch.name : player.name;
+        const nextNum =
+          patch.shirtNumber !== undefined ? patch.shirtNumber : player.shirtNumber;
+        const shouldFill = Boolean(nextName.trim()) || nextNum !== undefined;
+        return {
+          ...player,
+          ...patch,
+          isEmpty: shouldFill ? false : player.isEmpty,
+        };
+      })
     );
     setIsDirty(true);
   };
@@ -141,6 +268,7 @@ function LineupEditorInner({ id }: { id: string | undefined }) {
         slot.slotId === selectedSlotId
           ? {
               ...slot,
+              isEmpty: false,
               playerId: player.id,
               name: player.name,
               shirtNumber: player.shirtNumber,
@@ -151,6 +279,70 @@ function LineupEditorInner({ id }: { id: string | undefined }) {
     setIsDirty(true);
   };
 
+  const handleAutoAssignPlayer = (player: Player) => {
+    const match = findBestFreeSlotForPlayer(player, startingPlayers);
+    if (!match) {
+      showToast('All 11 starting positions are already filled.', 'warning');
+      return;
+    }
+
+    setStartingPlayers((prev) =>
+      prev.map((slot) =>
+        slot.slotId === match.slotId
+          ? {
+              ...slot,
+              isEmpty: false,
+              playerId: player.id,
+              name: player.name,
+              shirtNumber: player.shirtNumber,
+            }
+          : slot
+      )
+    );
+    setIsDirty(true);
+
+    if (match.matchType === 'primary') {
+      showToast(`Placed ${player.name} at ${match.slotRole}.`, 'success');
+    } else if (match.matchType === 'secondary') {
+      showToast(
+        `Placed ${player.name} at ${match.slotRole} (secondary position).`,
+        'success'
+      );
+    } else {
+      showToast(
+        `Preferred positions taken — placed ${player.name} at ${match.slotRole}.`,
+        'info'
+      );
+    }
+  };
+
+  const handleFillAllPositions = () => {
+    if (squad.length === 0) {
+      showToast('Add players to your squad before using Fill XI.', 'warning');
+      return;
+    }
+    const result = fillAllEmptyPositions(squad, startingPlayers, substitutes);
+    if (result.filledCount === 0) {
+      showToast(
+        hasEmptyPitchSlot
+          ? 'No available matching squad players left to fill remaining positions.'
+          : 'All 11 starting positions are already filled.',
+        'info'
+      );
+      return;
+    }
+    setStartingPlayers(result.updatedPlayers);
+    setIsDirty(true);
+    if (result.remainingEmptyCount === 0) {
+      showToast(`Filled ${result.filledCount} positions (11/11 ready).`, 'success');
+    } else {
+      showToast(
+        `Filled ${result.filledCount} positions (${result.remainingEmptyCount} open).`,
+        'info'
+      );
+    }
+  };
+
   const handleAddToBench = (player: Player) => {
     setSubstitutes((prev) => [
       ...prev,
@@ -159,7 +351,7 @@ function LineupEditorInner({ id }: { id: string | undefined }) {
         playerId: player.id,
         name: player.name,
         shirtNumber: player.shirtNumber,
-        preferredPosition: player.preferredPosition,
+        preferredPositions: player.preferredPositions,
       },
     ]);
     setIsDirty(true);
@@ -167,15 +359,16 @@ function LineupEditorInner({ id }: { id: string | undefined }) {
 
   const handleSwapWithSelected = (subId: string) => {
     if (!selectedSlotId) return;
-    const starter = startingPlayers.find((p) => p.slotId === selectedSlotId);
+    const slot = startingPlayers.find((p) => p.slotId === selectedSlotId);
     const sub = substitutes.find((s) => s.id === subId);
-    if (!starter || !sub) return;
+    if (!slot || !sub) return;
 
     setStartingPlayers((prev) =>
       prev.map((p) =>
         p.slotId === selectedSlotId
           ? {
               ...p,
+              isEmpty: false,
               playerId: sub.playerId,
               name: sub.name,
               shirtNumber: sub.shirtNumber,
@@ -183,18 +376,27 @@ function LineupEditorInner({ id }: { id: string | undefined }) {
           : p
       )
     );
-    setSubstitutes((prev) =>
-      prev.map((s) =>
-        s.id === subId
-          ? {
-              ...s,
-              playerId: starter.playerId,
-              name: starter.name,
-              shirtNumber: starter.shirtNumber,
-            }
-          : s
-      )
-    );
+
+    if (slot.isEmpty) {
+      setSubstitutes((prev) => prev.filter((s) => s.id !== subId));
+    } else {
+      const slotPositions = slot.playerId
+        ? playerPositionsById.get(slot.playerId)
+        : undefined;
+      setSubstitutes((prev) =>
+        prev.map((s) =>
+          s.id === subId
+            ? {
+                ...s,
+                playerId: slot.playerId,
+                name: slot.name || 'Player',
+                shirtNumber: slot.shirtNumber ?? 12,
+                preferredPositions: slotPositions,
+              }
+            : s
+        )
+      );
+    }
     setIsDirty(true);
   };
 
@@ -228,7 +430,7 @@ function LineupEditorInner({ id }: { id: string | undefined }) {
   const handleQuickAddPlayer = async (values: {
     name: string;
     shirtNumber: number;
-    preferredPosition?: PreferredPosition;
+    preferredPositions: PositionCode[];
   }) => {
     await addPlayer(values);
     showToast('Player added to squad.', 'success');
@@ -276,6 +478,16 @@ function LineupEditorInner({ id }: { id: string | undefined }) {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {hasEmptyPitchSlot && (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={handleFillAllPositions}
+              >
+                <Sparkles className="h-4 w-4" aria-hidden="true" />
+                <span>Fill XI</span>
+              </Button>
+            )}
             <Button
               variant="secondary"
               size="sm"
@@ -333,12 +545,29 @@ function LineupEditorInner({ id }: { id: string | undefined }) {
         <div className="rounded-[10px] border border-border bg-surface p-3 sm:p-4">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-text-secondary">
             <span>
-              Starting XI: <strong className="text-text-primary">{startingPlayers.length}/11</strong>
+              Starting XI: <strong className="text-text-primary">{assignedCount}/11</strong>
             </span>
             <span>
-              {selectedPlayer
-                ? `Selected: #${selectedPlayer.shirtNumber} ${selectedPlayer.name} — tap pitch or use arrow keys to move`
-                : 'Drag players or tap a player to select'}
+              {swapSourceSlotId ? (
+                <span className="flex items-center gap-2 font-medium text-primary">
+                  Tap another position on the pitch to swap
+                  <button
+                    type="button"
+                    onClick={() => setSwapSourceSlotId(null)}
+                    className="underline cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </span>
+              ) : selectedSlot ? (
+                selectedSlot.isEmpty ? (
+                  `Open ${selectedRole} slot — pick a player or tap pitch to move`
+                ) : (
+                  `Selected: #${selectedSlot.shirtNumber ?? '?'} ${selectedSlot.name} (${selectedRole})`
+                )
+              ) : (
+                'Drag players or tap any position to select'
+              )}
             </span>
           </div>
 
@@ -346,27 +575,58 @@ function LineupEditorInner({ id }: { id: string | undefined }) {
             players={startingPlayers}
             orientation={orientation}
             selectedSlotId={selectedSlotId}
-            onSelectPlayer={setSelectedSlotId}
+            swapSourceSlotId={swapSourceSlotId}
+            playerPositionsById={playerPositionsById}
+            onSelectPlayer={(slotId) => {
+              setSelectedSlotId(slotId);
+              setSwapSourceSlotId(null);
+            }}
+            onSwapSlot={handleSwapPitchSlots}
             onMovePlayer={handleMovePlayer}
           />
         </div>
 
-        {/* Secondary Sidebar: Selected Player, Squad Picker, Bench */}
+        {/* Secondary Sidebar: Selected Slot, Squad Picker, Bench */}
         <div className="space-y-4">
-          {selectedPlayer && (
+          {selectedSlot && (
             <div className="rounded-[10px] border border-border bg-surface p-4 space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="text-[15px] font-semibold text-text-primary">
-                  Selected ({selectedPlayer.role ?? 'Starter'})
-                </h2>
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-[15px] font-semibold text-text-primary">
+                    {selectedRole} · {selectedRole ? getPositionLabel(selectedRole) : 'Slot'}
+                  </h2>
+                  {!selectedSlot.isEmpty && selectedFamiliarity !== 'unknown' && (
+                    <p
+                      className={cn(
+                        'mt-0.5 inline-flex items-center gap-1 text-xs font-medium',
+                        selectedFamiliarity === 'natural' && 'text-success',
+                        selectedFamiliarity === 'accomplished' && 'text-text-secondary',
+                        selectedFamiliarity === 'out-of-position' && 'text-warning'
+                      )}
+                    >
+                      {selectedFamiliarity === 'out-of-position' && (
+                        <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                      <span>
+                        {selectedFamiliarity === 'natural' && 'Natural position'}
+                        {selectedFamiliarity === 'accomplished' && 'Accomplished position'}
+                        {selectedFamiliarity === 'out-of-position' && 'Out of preferred position'}
+                      </span>
+                    </p>
+                  )}
+                </div>
                 <Button
                   variant="ghost"
                   size="sm"
-                  onClick={() => setSelectedSlotId(null)}
+                  onClick={() => {
+                    setSelectedSlotId(null);
+                    setSwapSourceSlotId(null);
+                  }}
                 >
                   Done
                 </Button>
               </div>
+
               <div className="grid grid-cols-[80px_1fr] gap-2.5">
                 <Input
                   id="selected-player-number"
@@ -374,24 +634,68 @@ function LineupEditorInner({ id }: { id: string | undefined }) {
                   type="number"
                   min={1}
                   max={99}
-                  value={selectedPlayer.shirtNumber}
+                  value={selectedSlot.shirtNumber ?? ''}
+                  placeholder="#"
                   onChange={(e) => {
+                    if (e.target.value === '') {
+                      handleUpdateSelectedSlot({ shirtNumber: undefined });
+                      return;
+                    }
                     const num = Number.parseInt(e.target.value, 10);
                     if (!Number.isNaN(num) && num >= 1 && num <= 99) {
-                      handleUpdateSelectedPlayer({ shirtNumber: num });
+                      handleUpdateSelectedSlot({ shirtNumber: num });
                     }
                   }}
                 />
                 <Input
                   id="selected-player-name"
-                  label="Name"
-                  value={selectedPlayer.name}
+                  label={selectedSlot.isEmpty ? 'Quick name (or pick from squad)' : 'Name'}
+                  value={selectedSlot.name}
+                  placeholder="Player name..."
                   maxLength={32}
                   onChange={(e) =>
-                    handleUpdateSelectedPlayer({ name: e.target.value })
+                    handleUpdateSelectedSlot({ name: e.target.value })
                   }
                 />
               </div>
+
+              {!selectedSlot.isEmpty && (
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <Button
+                    variant={swapSourceSlotId === selectedSlot.slotId ? 'primary' : 'secondary'}
+                    size="sm"
+                    onClick={() =>
+                      setSwapSourceSlotId((prev) =>
+                        prev === selectedSlot.slotId ? null : selectedSlot.slotId
+                      )
+                    }
+                  >
+                    <ArrowLeftRight className="h-4 w-4" aria-hidden="true" />
+                    <span>
+                      {swapSourceSlotId === selectedSlot.slotId
+                        ? 'Select target...'
+                        : 'Swap position'}
+                    </span>
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => handleMoveStarterToBench(selectedSlot.slotId)}
+                  >
+                    <ArrowDownToLine className="h-4 w-4" aria-hidden="true" />
+                    <span>To bench</span>
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => handleRemoveFromSlot(selectedSlot.slotId)}
+                    className="text-error hover:bg-error-subtle hover:text-error"
+                  >
+                    <UserMinus className="h-4 w-4" aria-hidden="true" />
+                    <span>Remove</span>
+                  </Button>
+                </div>
+              )}
             </div>
           )}
 
@@ -421,7 +725,9 @@ function LineupEditorInner({ id }: { id: string | undefined }) {
               startingPlayers={startingPlayers}
               substitutes={substitutes}
               selectedPitchSlotId={selectedSlotId}
+              hasEmptyPitchSlot={hasEmptyPitchSlot}
               onAssignToPitchSlot={handleAssignSquadPlayer}
+              onAutoAssignToPitch={handleAutoAssignPlayer}
               onAddToBench={handleAddToBench}
               onQuickAddSquadPlayer={() => setQuickAddOpen(true)}
             />
@@ -430,6 +736,7 @@ function LineupEditorInner({ id }: { id: string | undefined }) {
           <BenchPanel
             substitutes={substitutes}
             selectedPitchSlotId={selectedSlotId}
+            selectedSlotIsEmpty={Boolean(selectedSlot?.isEmpty)}
             onAddSubstitute={(name, shirtNumber) => {
               setSubstitutes((prev) => [
                 ...prev,

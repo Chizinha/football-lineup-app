@@ -9,9 +9,16 @@ import {
 } from './shareLink';
 
 describe('URL-based lineup sharing', () => {
-  it('encodes, decodes, and reconstructs a complete 11-a-side lineup', () => {
+  it('encodes, decodes, and reconstructs lineups including empty slots', () => {
     const starters = createPlayersForFormation('4-2-3-1');
-    starters[0] = { ...starters[0]!, playerId: 'local-only-id', name: 'Elena', shirtNumber: 1 };
+    starters[0] = {
+      ...starters[0]!,
+      isEmpty: false,
+      playerId: 'local-only-id',
+      name: 'Elena',
+      shirtNumber: 1,
+    };
+    // Leave slots 1..10 empty to verify incomplete lineup sharing works
 
     const payload = buildSharePayload({
       name: 'Semi-Final',
@@ -20,11 +27,18 @@ describe('URL-based lineup sharing', () => {
       formation: '4-2-3-1',
       pitchOrientation: 'horizontal',
       startingPlayers: starters,
-      substitutes: [{ id: 'sub-1', playerId: 'local-sub-id', name: 'Leo', shirtNumber: 14 }],
+      substitutes: [
+        {
+          id: 'sub-1',
+          playerId: 'local-sub-id',
+          name: 'Leo',
+          shirtNumber: 14,
+          preferredPositions: ['RW', 'ST'],
+        },
+      ],
       notes: 'Press high from kickoff',
     });
 
-    // Verify local database IDs are stripped from share payload
     expect(JSON.stringify(payload)).not.toContain('local-only-id');
     expect(JSON.stringify(payload)).not.toContain('local-sub-id');
 
@@ -36,8 +50,11 @@ describe('URL-based lineup sharing', () => {
     expect(reconstructed.formation).toBe('4-2-3-1');
     expect(reconstructed.pitchOrientation).toBe('horizontal');
     expect(reconstructed.startingPlayers).toHaveLength(11);
+    expect(reconstructed.startingPlayers[0]?.isEmpty).toBe(false);
     expect(reconstructed.startingPlayers[0]?.name).toBe('Elena');
-    expect(reconstructed.substitutes[0]?.name).toBe('Leo');
+    expect(reconstructed.startingPlayers[1]?.isEmpty).toBe(true);
+    expect(reconstructed.startingPlayers[1]?.shirtNumber).toBeUndefined();
+    expect(reconstructed.substitutes[0]?.preferredPositions).toEqual(['RW', 'ST']);
   });
 
   it('rejects corrupted, empty, oversized, and unsupported-version links', () => {

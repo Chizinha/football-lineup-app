@@ -1,5 +1,6 @@
 import { createId } from '@/lib/utils';
 import type { FormationDefinition, FormationId, LineupPlayer } from '@/types';
+import { resolveRoleFromCoords } from './roles';
 
 const GK_SLOT = { role: 'GK', isGoalkeeper: true, x: 50, y: 91 } as const;
 
@@ -10,12 +11,12 @@ export const FORMATIONS: readonly FormationDefinition[] = [
     slots: [
       GK_SLOT,
       { role: 'LB', isGoalkeeper: false, x: 16, y: 74 },
-      { role: 'LCB', isGoalkeeper: false, x: 38, y: 77 },
-      { role: 'RCB', isGoalkeeper: false, x: 62, y: 77 },
+      { role: 'CB', isGoalkeeper: false, x: 38, y: 77 },
+      { role: 'CB', isGoalkeeper: false, x: 62, y: 77 },
       { role: 'RB', isGoalkeeper: false, x: 84, y: 74 },
-      { role: 'LCM', isGoalkeeper: false, x: 28, y: 52 },
+      { role: 'CM', isGoalkeeper: false, x: 28, y: 51 },
       { role: 'CDM', isGoalkeeper: false, x: 50, y: 58 },
-      { role: 'RCM', isGoalkeeper: false, x: 72, y: 52 },
+      { role: 'CM', isGoalkeeper: false, x: 72, y: 51 },
       { role: 'LW', isGoalkeeper: false, x: 20, y: 24 },
       { role: 'ST', isGoalkeeper: false, x: 50, y: 18 },
       { role: 'RW', isGoalkeeper: false, x: 80, y: 24 },
@@ -27,15 +28,15 @@ export const FORMATIONS: readonly FormationDefinition[] = [
     slots: [
       GK_SLOT,
       { role: 'LB', isGoalkeeper: false, x: 16, y: 74 },
-      { role: 'LCB', isGoalkeeper: false, x: 38, y: 77 },
-      { role: 'RCB', isGoalkeeper: false, x: 62, y: 77 },
+      { role: 'CB', isGoalkeeper: false, x: 38, y: 77 },
+      { role: 'CB', isGoalkeeper: false, x: 62, y: 77 },
       { role: 'RB', isGoalkeeper: false, x: 84, y: 74 },
       { role: 'LM', isGoalkeeper: false, x: 16, y: 49 },
-      { role: 'LCM', isGoalkeeper: false, x: 39, y: 52 },
-      { role: 'RCM', isGoalkeeper: false, x: 61, y: 52 },
+      { role: 'CM', isGoalkeeper: false, x: 39, y: 52 },
+      { role: 'CM', isGoalkeeper: false, x: 61, y: 52 },
       { role: 'RM', isGoalkeeper: false, x: 84, y: 49 },
-      { role: 'LST', isGoalkeeper: false, x: 38, y: 21 },
-      { role: 'RST', isGoalkeeper: false, x: 62, y: 21 },
+      { role: 'ST', isGoalkeeper: false, x: 38, y: 20 },
+      { role: 'ST', isGoalkeeper: false, x: 62, y: 20 },
     ],
   },
   {
@@ -44,15 +45,15 @@ export const FORMATIONS: readonly FormationDefinition[] = [
     slots: [
       GK_SLOT,
       { role: 'LB', isGoalkeeper: false, x: 16, y: 74 },
-      { role: 'LCB', isGoalkeeper: false, x: 38, y: 77 },
-      { role: 'RCB', isGoalkeeper: false, x: 62, y: 77 },
+      { role: 'CB', isGoalkeeper: false, x: 38, y: 77 },
+      { role: 'CB', isGoalkeeper: false, x: 62, y: 77 },
       { role: 'RB', isGoalkeeper: false, x: 84, y: 74 },
       { role: 'CDM', isGoalkeeper: false, x: 50, y: 61 },
-      { role: 'LCM', isGoalkeeper: false, x: 27, y: 48 },
-      { role: 'RCM', isGoalkeeper: false, x: 73, y: 48 },
-      { role: 'CAM', isGoalkeeper: false, x: 50, y: 36 },
-      { role: 'LST', isGoalkeeper: false, x: 38, y: 19 },
-      { role: 'RST', isGoalkeeper: false, x: 62, y: 19 },
+      { role: 'CM', isGoalkeeper: false, x: 30, y: 48 },
+      { role: 'CM', isGoalkeeper: false, x: 70, y: 48 },
+      { role: 'CAM', isGoalkeeper: false, x: 50, y: 35 },
+      { role: 'ST', isGoalkeeper: false, x: 38, y: 19 },
+      { role: 'ST', isGoalkeeper: false, x: 62, y: 19 },
     ],
   },
   {
@@ -61,14 +62,14 @@ export const FORMATIONS: readonly FormationDefinition[] = [
     slots: [
       GK_SLOT,
       { role: 'LB', isGoalkeeper: false, x: 16, y: 75 },
-      { role: 'LCB', isGoalkeeper: false, x: 38, y: 78 },
-      { role: 'RCB', isGoalkeeper: false, x: 62, y: 78 },
+      { role: 'CB', isGoalkeeper: false, x: 38, y: 78 },
+      { role: 'CB', isGoalkeeper: false, x: 62, y: 78 },
       { role: 'RB', isGoalkeeper: false, x: 84, y: 75 },
-      { role: 'LDM', isGoalkeeper: false, x: 38, y: 58 },
-      { role: 'RDM', isGoalkeeper: false, x: 62, y: 58 },
-      { role: 'LAM', isGoalkeeper: false, x: 20, y: 36 },
-      { role: 'CAM', isGoalkeeper: false, x: 50, y: 38 },
-      { role: 'RAM', isGoalkeeper: false, x: 80, y: 36 },
+      { role: 'CDM', isGoalkeeper: false, x: 38, y: 58 },
+      { role: 'CDM', isGoalkeeper: false, x: 62, y: 58 },
+      { role: 'LW', isGoalkeeper: false, x: 20, y: 35 },
+      { role: 'CAM', isGoalkeeper: false, x: 50, y: 36 },
+      { role: 'RW', isGoalkeeper: false, x: 80, y: 35 },
       { role: 'ST', isGoalkeeper: false, x: 50, y: 18 },
     ],
   },
@@ -77,16 +78,16 @@ export const FORMATIONS: readonly FormationDefinition[] = [
     label: '3-5-2',
     slots: [
       GK_SLOT,
-      { role: 'LCB', isGoalkeeper: false, x: 26, y: 76 },
+      { role: 'CB', isGoalkeeper: false, x: 28, y: 76 },
       { role: 'CB', isGoalkeeper: false, x: 50, y: 78 },
-      { role: 'RCB', isGoalkeeper: false, x: 74, y: 76 },
-      { role: 'LWB', isGoalkeeper: false, x: 14, y: 51 },
-      { role: 'LCM', isGoalkeeper: false, x: 36, y: 55 },
-      { role: 'CDM', isGoalkeeper: false, x: 50, y: 44 },
-      { role: 'RCM', isGoalkeeper: false, x: 64, y: 55 },
-      { role: 'RWB', isGoalkeeper: false, x: 86, y: 51 },
-      { role: 'LST', isGoalkeeper: false, x: 38, y: 20 },
-      { role: 'RST', isGoalkeeper: false, x: 62, y: 20 },
+      { role: 'CB', isGoalkeeper: false, x: 72, y: 76 },
+      { role: 'LWB', isGoalkeeper: false, x: 14, y: 58 },
+      { role: 'CM', isGoalkeeper: false, x: 36, y: 52 },
+      { role: 'CDM', isGoalkeeper: false, x: 50, y: 60 },
+      { role: 'CM', isGoalkeeper: false, x: 64, y: 52 },
+      { role: 'RWB', isGoalkeeper: false, x: 86, y: 58 },
+      { role: 'ST', isGoalkeeper: false, x: 38, y: 20 },
+      { role: 'ST', isGoalkeeper: false, x: 62, y: 20 },
     ],
   },
   {
@@ -94,12 +95,12 @@ export const FORMATIONS: readonly FormationDefinition[] = [
     label: '3-4-3',
     slots: [
       GK_SLOT,
-      { role: 'LCB', isGoalkeeper: false, x: 26, y: 76 },
+      { role: 'CB', isGoalkeeper: false, x: 28, y: 76 },
       { role: 'CB', isGoalkeeper: false, x: 50, y: 78 },
-      { role: 'RCB', isGoalkeeper: false, x: 74, y: 76 },
+      { role: 'CB', isGoalkeeper: false, x: 72, y: 76 },
       { role: 'LM', isGoalkeeper: false, x: 16, y: 50 },
-      { role: 'LCM', isGoalkeeper: false, x: 39, y: 53 },
-      { role: 'RCM', isGoalkeeper: false, x: 61, y: 53 },
+      { role: 'CM', isGoalkeeper: false, x: 39, y: 53 },
+      { role: 'CM', isGoalkeeper: false, x: 61, y: 53 },
       { role: 'RM', isGoalkeeper: false, x: 84, y: 50 },
       { role: 'LW', isGoalkeeper: false, x: 21, y: 24 },
       { role: 'ST', isGoalkeeper: false, x: 50, y: 18 },
@@ -112,14 +113,14 @@ export const FORMATIONS: readonly FormationDefinition[] = [
     slots: [
       GK_SLOT,
       { role: 'LB', isGoalkeeper: false, x: 16, y: 75 },
-      { role: 'LCB', isGoalkeeper: false, x: 38, y: 78 },
-      { role: 'RCB', isGoalkeeper: false, x: 62, y: 78 },
+      { role: 'CB', isGoalkeeper: false, x: 38, y: 78 },
+      { role: 'CB', isGoalkeeper: false, x: 62, y: 78 },
       { role: 'RB', isGoalkeeper: false, x: 84, y: 75 },
       { role: 'CDM', isGoalkeeper: false, x: 50, y: 61 },
-      { role: 'LM', isGoalkeeper: false, x: 16, y: 42 },
-      { role: 'LCM', isGoalkeeper: false, x: 38, y: 44 },
-      { role: 'RCM', isGoalkeeper: false, x: 62, y: 44 },
-      { role: 'RM', isGoalkeeper: false, x: 84, y: 42 },
+      { role: 'LM', isGoalkeeper: false, x: 16, y: 44 },
+      { role: 'CM', isGoalkeeper: false, x: 38, y: 45 },
+      { role: 'CM', isGoalkeeper: false, x: 62, y: 45 },
+      { role: 'RM', isGoalkeeper: false, x: 84, y: 44 },
       { role: 'ST', isGoalkeeper: false, x: 50, y: 18 },
     ],
   },
@@ -128,16 +129,16 @@ export const FORMATIONS: readonly FormationDefinition[] = [
     label: 'Custom',
     slots: [
       GK_SLOT,
-      { role: 'P2', isGoalkeeper: false, x: 16, y: 74 },
-      { role: 'P3', isGoalkeeper: false, x: 38, y: 77 },
-      { role: 'P4', isGoalkeeper: false, x: 62, y: 77 },
-      { role: 'P5', isGoalkeeper: false, x: 84, y: 74 },
-      { role: 'P6', isGoalkeeper: false, x: 28, y: 52 },
-      { role: 'P7', isGoalkeeper: false, x: 50, y: 58 },
-      { role: 'P8', isGoalkeeper: false, x: 72, y: 52 },
-      { role: 'P9', isGoalkeeper: false, x: 20, y: 24 },
-      { role: 'P10', isGoalkeeper: false, x: 50, y: 18 },
-      { role: 'P11', isGoalkeeper: false, x: 80, y: 24 },
+      { role: 'LB', isGoalkeeper: false, x: 16, y: 74 },
+      { role: 'CB', isGoalkeeper: false, x: 38, y: 77 },
+      { role: 'CB', isGoalkeeper: false, x: 62, y: 77 },
+      { role: 'RB', isGoalkeeper: false, x: 84, y: 74 },
+      { role: 'CM', isGoalkeeper: false, x: 28, y: 51 },
+      { role: 'CDM', isGoalkeeper: false, x: 50, y: 58 },
+      { role: 'CM', isGoalkeeper: false, x: 72, y: 51 },
+      { role: 'LW', isGoalkeeper: false, x: 20, y: 24 },
+      { role: 'ST', isGoalkeeper: false, x: 50, y: 18 },
+      { role: 'RW', isGoalkeeper: false, x: 80, y: 24 },
     ],
   },
 ];
@@ -147,14 +148,15 @@ export function getFormationDefinition(formationId: FormationId): FormationDefin
 }
 
 /**
- * Generates an initial 11-player lineup from a formation preset.
+ * Generates an initial 11-slot formation of unassigned/empty tactical positions.
  */
 export function createPlayersForFormation(formationId: FormationId): LineupPlayer[] {
   const def = getFormationDefinition(formationId);
-  return def.slots.map((slot, index) => ({
+  return def.slots.map((slot) => ({
     slotId: createId(),
-    name: slot.role,
-    shirtNumber: index + 1,
+    isEmpty: true,
+    name: '',
+    shirtNumber: undefined,
     x: slot.x,
     y: slot.y,
     role: slot.role,
@@ -162,8 +164,23 @@ export function createPlayersForFormation(formationId: FormationId): LineupPlaye
 }
 
 /**
+ * Clears an assigned player from a tactical slot while keeping the slot coordinates and role.
+ */
+export function clearPitchSlot(slot: LineupPlayer): LineupPlayer {
+  return {
+    slotId: slot.slotId,
+    isEmpty: true,
+    name: '',
+    shirtNumber: undefined,
+    x: slot.x,
+    y: slot.y,
+    role: slot.role ?? resolveRoleFromCoords(slot.x, slot.y),
+  };
+}
+
+/**
  * Applies a new formation preset to an existing starting eleven while preserving
- * assigned players (and keeping the goalkeeper in the GK slot when possible).
+ * assigned players (and keeping empty slots empty).
  * Choosing 'custom' preserves current coordinates without snapping.
  */
 export function applyFormationToPlayers(
@@ -181,21 +198,21 @@ export function applyFormationToPlayers(
 
   return def.slots.map((slot, index) => {
     const existing = currentPlayers[index];
-    if (!existing) {
+    if (!existing || existing.isEmpty) {
       return {
-        slotId: createId(),
-        name: slot.role,
-        shirtNumber: index + 1,
+        slotId: existing?.slotId ?? createId(),
+        isEmpty: true,
+        name: '',
+        shirtNumber: undefined,
         x: slot.x,
         y: slot.y,
         role: slot.role,
       };
     }
 
-    const isPlaceholderName = currentPlayers[index]?.role === existing.name;
     return {
       ...existing,
-      name: isPlaceholderName ? slot.role : existing.name,
+      isEmpty: false,
       x: slot.x,
       y: slot.y,
       role: slot.role,

@@ -84,7 +84,7 @@ export function clientPointToDisplayPercent(
 export function hasDuplicateStartingPlayers(players: LineupPlayer[]): boolean {
   const seen = new Set<string>();
   for (const player of players) {
-    if (!player.playerId) continue;
+    if (player.isEmpty || !player.playerId) continue;
     if (seen.has(player.playerId)) return true;
     seen.add(player.playerId);
   }

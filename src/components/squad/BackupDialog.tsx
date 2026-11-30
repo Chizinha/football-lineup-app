@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
 import { useToast } from '@/components/ui/Toast';
 import { exportBackup, parseAndValidateBackup, restoreBackup } from '@/db/backup';
-import type { BackupFileV1 } from '@/types';
+import type { BackupFile } from '@/types';
 
 interface BackupDialogProps {
   open: boolean;
@@ -14,7 +14,7 @@ interface BackupDialogProps {
 export function BackupDialog({ open, onClose }: BackupDialogProps) {
   const { showToast } = useToast();
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [pendingBackup, setPendingBackup] = useState<BackupFileV1 | null>(null);
+  const [pendingBackup, setPendingBackup] = useState<BackupFile | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 

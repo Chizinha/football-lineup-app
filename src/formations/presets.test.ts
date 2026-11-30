@@ -1,11 +1,12 @@
 import {
   applyFormationToPlayers,
+  clearPitchSlot,
   createPlayersForFormation,
   FORMATIONS,
 } from './presets';
 
 describe('11-a-side formation presets', () => {
-  it('defines all required formations with exactly 11 slots and 1 goalkeeper', () => {
+  it('defines all required formations with 11 empty slots and 1 goalkeeper', () => {
     const requiredIds = [
       '4-3-3',
       '4-4-2',
@@ -31,10 +32,13 @@ describe('11-a-side formation presets', () => {
     }
   });
 
-  it('preserves assigned player identities when switching formations', () => {
+  it('preserves assigned players and clears slots back to empty cleanly', () => {
     const initial = createPlayersForFormation('4-3-3');
+    expect(initial.every((s) => s.isEmpty)).toBe(true);
+
     initial[9] = {
       ...initial[9]!,
+      isEmpty: false,
       playerId: 'player-99',
       name: 'Alex',
       shirtNumber: 9,
@@ -45,6 +49,13 @@ describe('11-a-side formation presets', () => {
     expect(updated[9]?.playerId).toBe('player-99');
     expect(updated[9]?.name).toBe('Alex');
     expect(updated[9]?.shirtNumber).toBe(9);
+    expect(updated[9]?.isEmpty).toBe(false);
+
+    const cleared = clearPitchSlot(updated[9]!);
+    expect(cleared.isEmpty).toBe(true);
+    expect(cleared.playerId).toBeUndefined();
+    expect(cleared.name).toBe('');
+    expect(cleared.shirtNumber).toBeUndefined();
   });
 
   it('keeps custom positions untouched when switching to custom', () => {

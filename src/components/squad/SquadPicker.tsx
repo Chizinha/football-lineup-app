@@ -9,7 +9,9 @@ interface SquadPickerProps {
   startingPlayers: LineupPlayer[];
   substitutes: LineupSubstitute[];
   selectedPitchSlotId: string | null;
+  hasEmptyPitchSlot: boolean;
   onAssignToPitchSlot: (player: Player) => void;
+  onAutoAssignToPitch: (player: Player) => void;
   onAddToBench: (player: Player) => void;
   onQuickAddSquadPlayer?: () => void;
 }
@@ -19,14 +21,21 @@ export function SquadPicker({
   startingPlayers,
   substitutes,
   selectedPitchSlotId,
+  hasEmptyPitchSlot,
   onAssignToPitchSlot,
+  onAutoAssignToPitch,
   onAddToBench,
   onQuickAddSquadPlayer,
 }: SquadPickerProps) {
   const [query, setQuery] = useState('');
 
   const starterIds = useMemo(
-    () => new Set(startingPlayers.map((p) => p.playerId).filter(Boolean)),
+    () =>
+      new Set(
+        startingPlayers
+          .filter((p) => !p.isEmpty && p.playerId)
+          .map((p) => p.playerId!)
+      ),
     [startingPlayers]
   );
   const subIds = useMemo(
@@ -41,7 +50,9 @@ export function SquadPicker({
       (p) =>
         p.name.toLowerCase().includes(q) ||
         String(p.shirtNumber).includes(q) ||
-        (p.preferredPosition?.toLowerCase().includes(q) ?? false)
+        (p.preferredPositions ?? []).some((pos) =>
+          pos.toLowerCase().includes(q)
+        )
     );
   }, [squad, query]);
 
@@ -54,8 +65,10 @@ export function SquadPicker({
           </h2>
           <p className="text-xs text-text-secondary">
             {selectedPitchSlotId
-              ? 'Tap a player to place them in the selected pitch slot.'
-              : 'Tap a player on the pitch first, or add players to the bench.'}
+              ? 'Tap Start to place a player in the highlighted slot.'
+              : hasEmptyPitchSlot
+                ? 'Tap Start to auto-place in their best free position.'
+                : 'Starting XI is full. Add players to the bench or select a slot to replace.'}
           </p>
         </div>
         {onQuickAddSquadPlayer && (
@@ -76,7 +89,7 @@ export function SquadPicker({
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search squad..."
+            placeholder="Search name, #, or position..."
             aria-label="Search squad"
             className="min-h-[40px] w-full rounded-[8px] border border-border bg-bg pl-9 pr-3 text-sm text-text-primary placeholder:text-text-muted focus:border-primary focus:bg-surface"
           />
@@ -105,6 +118,7 @@ export function SquadPicker({
             const isStarter = starterIds.has(player.id);
             const isSub = subIds.has(player.id);
             const isAssigned = isStarter || isSub;
+            const positions = player.preferredPositions ?? [];
 
             return (
               <li
@@ -124,11 +138,27 @@ export function SquadPicker({
                     <p className="truncate text-sm font-medium text-text-primary">
                       {player.name}
                     </p>
-                    <p className="text-[11px] text-text-secondary">
-                      {player.preferredPosition ?? 'Player'}
-                      {isStarter && ' · Starting XI'}
-                      {isSub && ' · Bench'}
-                    </p>
+                    <div className="flex flex-wrap items-center gap-1 text-[11px] text-text-secondary">
+                      {positions.length > 0 ? (
+                        positions.map((pos, idx) => (
+                          <span
+                            key={pos}
+                            className={cn(
+                              'rounded-[4px] px-1 py-0.2 font-medium',
+                              idx === 0
+                                ? 'bg-primary-subtle text-primary'
+                                : 'bg-surface-secondary text-text-secondary'
+                            )}
+                          >
+                            {pos}
+                          </span>
+                        ))
+                      ) : (
+                        <span>Any position</span>
+                      )}
+                      {isStarter && <span>· XI</span>}
+                      {isSub && <span>· Bench</span>}
+                    </div>
                   </div>
                 </div>
 
@@ -139,7 +169,7 @@ export function SquadPicker({
                   </span>
                 ) : (
                   <div className="flex items-center gap-1 shrink-0">
-                    {selectedPitchSlotId && (
+                    {selectedPitchSlotId ? (
                       <Button
                         variant="primary"
                         size="sm"
@@ -147,6 +177,16 @@ export function SquadPicker({
                       >
                         Start
                       </Button>
+                    ) : (
+                      hasEmptyPitchSlot && (
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          onClick={() => onAutoAssignToPitch(player)}
+                        >
+                          Start
+                        </Button>
+                      )
                     )}
                     <Button
                       variant="secondary"

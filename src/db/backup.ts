@@ -1,56 +1,86 @@
 import { FORMATIONS } from '@/formations/presets';
+import {
+  isPositionCode,
+  migrateLegacyPosition,
+  normalizeRoleCode,
+} from '@/formations/roles';
 import type {
-  BackupFileV1,
+  BackupFileV2,
   FormationId,
   Lineup,
   LineupPlayer,
   LineupSubstitute,
   PitchOrientation,
   Player,
-  PreferredPosition,
+  PositionCode,
 } from '@/types';
 import { db } from './database';
 
 const VALID_FORMATIONS = new Set<string>(FORMATIONS.map((f) => f.id));
-const VALID_POSITIONS = new Set<string>(['GK', 'DEF', 'MID', 'FWD']);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function isValidPlayer(value: unknown): value is Player {
-  if (!isRecord(value)) return false;
-  if (typeof value.id !== 'string' || !value.id) return false;
-  if (typeof value.name !== 'string' || !value.name.trim()) return false;
-  if (
-    typeof value.shirtNumber !== 'number' ||
-    !Number.isInteger(value.shirtNumber) ||
-    value.shirtNumber < 1 ||
-    value.shirtNumber > 99
-  ) {
-    return false;
-  }
-  if (
-    value.preferredPosition !== undefined &&
-    (typeof value.preferredPosition !== 'string' ||
-      !VALID_POSITIONS.has(value.preferredPosition))
-  ) {
-    return false;
-  }
-  return typeof value.createdAt === 'string' && typeof value.updatedAt === 'string';
+function isValidShirtNumber(value: unknown): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= 1 &&
+    value <= 99
+  );
 }
 
-function isValidLineupPlayer(value: unknown): value is LineupPlayer {
-  if (!isRecord(value)) return false;
-  if (typeof value.slotId !== 'string' || !value.slotId) return false;
-  if (typeof value.name !== 'string') return false;
-  if (
-    typeof value.shirtNumber !== 'number' ||
-    !Number.isInteger(value.shirtNumber) ||
-    value.shirtNumber < 1 ||
-    value.shirtNumber > 99
-  ) {
-    return false;
+function parsePositionsList(value: unknown): PositionCode[] | null {
+  if (!Array.isArray(value)) return null;
+  const result: PositionCode[] = [];
+  for (const item of value) {
+    if (!isPositionCode(item)) return null;
+    if (!result.includes(item)) result.push(item);
+  }
+  return result;
+}
+
+function parseAndUpgradePlayer(value: unknown): Player | null {
+  if (!isRecord(value)) return null;
+  if (typeof value.id !== 'string' || !value.id) return null;
+  if (typeof value.name !== 'string' || !value.name.trim()) return null;
+  if (!isValidShirtNumber(value.shirtNumber)) return null;
+  if (typeof value.createdAt !== 'string' || typeof value.updatedAt !== 'string') {
+    return null;
+  }
+
+  let preferredPositions: PositionCode[] = [];
+  if (value.preferredPositions !== undefined) {
+    const parsed = parsePositionsList(value.preferredPositions);
+    if (!parsed) return null;
+    preferredPositions = parsed;
+  } else if (value.preferredPosition !== undefined) {
+    if (typeof value.preferredPosition !== 'string') return null;
+    preferredPositions = migrateLegacyPosition(value.preferredPosition);
+  }
+
+  return {
+    id: value.id,
+    name: value.name.trim(),
+    shirtNumber: value.shirtNumber,
+    preferredPositions,
+    createdAt: value.createdAt,
+    updatedAt: value.updatedAt,
+  };
+}
+
+function parseLineupPlayer(value: unknown): LineupPlayer | null {
+  if (!isRecord(value)) return null;
+  if (typeof value.slotId !== 'string' || !value.slotId) return null;
+  if (typeof value.name !== 'string') return null;
+
+  const isEmpty = value.isEmpty === true;
+  if (!isEmpty && !isValidShirtNumber(value.shirtNumber)) {
+    return null;
+  }
+  if (isEmpty && value.shirtNumber !== undefined && !isValidShirtNumber(value.shirtNumber)) {
+    return null;
   }
   if (
     typeof value.x !== 'number' ||
@@ -58,7 +88,7 @@ function isValidLineupPlayer(value: unknown): value is LineupPlayer {
     value.x < 0 ||
     value.x > 100
   ) {
-    return false;
+    return null;
   }
   if (
     typeof value.y !== 'number' ||
@@ -66,79 +96,115 @@ function isValidLineupPlayer(value: unknown): value is LineupPlayer {
     value.y < 0 ||
     value.y > 100
   ) {
-    return false;
+    return null;
   }
-  return true;
+
+  const normalizedRole =
+    typeof value.role === 'string' ? normalizeRoleCode(value.role) : undefined;
+
+  return {
+    slotId: value.slotId,
+    ...(typeof value.playerId === 'string' ? { playerId: value.playerId } : {}),
+    ...(isEmpty ? { isEmpty: true } : { isEmpty: false }),
+    name: value.name,
+    ...(typeof value.shirtNumber === 'number' ? { shirtNumber: value.shirtNumber } : {}),
+    x: value.x,
+    y: value.y,
+    ...(normalizedRole ? { role: normalizedRole } : {}),
+  };
 }
 
-function isValidSubstitute(value: unknown): value is LineupSubstitute {
-  if (!isRecord(value)) return false;
-  if (typeof value.id !== 'string' || !value.id) return false;
-  if (typeof value.name !== 'string') return false;
-  if (
-    typeof value.shirtNumber !== 'number' ||
-    !Number.isInteger(value.shirtNumber) ||
-    value.shirtNumber < 1 ||
-    value.shirtNumber > 99
-  ) {
-    return false;
+function parseSubstitute(value: unknown): LineupSubstitute | null {
+  if (!isRecord(value)) return null;
+  if (typeof value.id !== 'string' || !value.id) return null;
+  if (typeof value.name !== 'string') return null;
+  if (!isValidShirtNumber(value.shirtNumber)) return null;
+
+  let preferredPositions: PositionCode[] | undefined;
+  if (value.preferredPositions !== undefined) {
+    const parsed = parsePositionsList(value.preferredPositions);
+    if (!parsed) return null;
+    preferredPositions = parsed;
+  } else if (typeof value.preferredPosition === 'string') {
+    preferredPositions = migrateLegacyPosition(value.preferredPosition);
   }
-  if (
-    value.preferredPosition !== undefined &&
-    (typeof value.preferredPosition !== 'string' ||
-      !VALID_POSITIONS.has(value.preferredPosition as PreferredPosition))
-  ) {
-    return false;
-  }
-  return true;
+
+  return {
+    id: value.id,
+    ...(typeof value.playerId === 'string' ? { playerId: value.playerId } : {}),
+    name: value.name,
+    shirtNumber: value.shirtNumber,
+    ...(preferredPositions ? { preferredPositions } : {}),
+  };
 }
 
-function isValidLineup(value: unknown): value is Lineup {
-  if (!isRecord(value)) return false;
-  if (typeof value.id !== 'string' || !value.id) return false;
-  if (typeof value.name !== 'string' || !value.name.trim()) return false;
+function parseLineup(value: unknown): Lineup | null {
+  if (!isRecord(value)) return null;
+  if (typeof value.id !== 'string' || !value.id) return null;
+  if (typeof value.name !== 'string' || !value.name.trim()) return null;
   if (
     typeof value.formation !== 'string' ||
     !VALID_FORMATIONS.has(value.formation as FormationId)
   ) {
-    return false;
+    return null;
   }
   if (
     value.pitchOrientation !== 'vertical' &&
     value.pitchOrientation !== 'horizontal'
   ) {
-    return false;
+    return null;
   }
-  if (
-    !Array.isArray(value.startingPlayers) ||
-    value.startingPlayers.length > 11 ||
-    !value.startingPlayers.every(isValidLineupPlayer)
-  ) {
-    return false;
+  if (!Array.isArray(value.startingPlayers) || value.startingPlayers.length > 11) {
+    return null;
   }
-  if (
-    !Array.isArray(value.substitutes) ||
-    !value.substitutes.every(isValidSubstitute)
-  ) {
-    return false;
+  const startingPlayers: LineupPlayer[] = [];
+  for (const item of value.startingPlayers) {
+    const parsed = parseLineupPlayer(item);
+    if (!parsed) return null;
+    startingPlayers.push(parsed);
   }
-  return typeof value.createdAt === 'string' && typeof value.updatedAt === 'string';
+
+  if (!Array.isArray(value.substitutes)) return null;
+  const substitutes: LineupSubstitute[] = [];
+  for (const sub of value.substitutes) {
+    const parsed = parseSubstitute(sub);
+    if (!parsed) return null;
+    substitutes.push(parsed);
+  }
+
+  if (typeof value.createdAt !== 'string' || typeof value.updatedAt !== 'string') {
+    return null;
+  }
+
+  return {
+    id: value.id,
+    name: value.name.trim(),
+    ...(typeof value.opponent === 'string' ? { opponent: value.opponent } : {}),
+    ...(typeof value.matchDate === 'string' ? { matchDate: value.matchDate } : {}),
+    formation: value.formation as FormationId,
+    pitchOrientation: value.pitchOrientation as PitchOrientation,
+    startingPlayers,
+    substitutes,
+    ...(typeof value.notes === 'string' ? { notes: value.notes } : {}),
+    createdAt: value.createdAt,
+    updatedAt: value.updatedAt,
+  };
 }
 
-export async function exportBackup(): Promise<BackupFileV1> {
+export async function exportBackup(): Promise<BackupFileV2> {
   const [players, lineups] = await Promise.all([
     db.players.toArray(),
     db.lineups.toArray(),
   ]);
   return {
-    version: 1,
+    version: 2,
     exportedAt: new Date().toISOString(),
     players,
     lineups,
   };
 }
 
-export function parseAndValidateBackup(rawJson: string): BackupFileV1 {
+export function parseAndValidateBackup(rawJson: string): BackupFileV2 {
   let parsed: unknown;
   try {
     parsed = JSON.parse(rawJson);
@@ -150,35 +216,48 @@ export function parseAndValidateBackup(rawJson: string): BackupFileV1 {
     throw new Error('Invalid backup file format.');
   }
 
-  if (parsed.version !== 1) {
+  if (parsed.version !== 1 && parsed.version !== 2) {
     throw new Error(
       `Unsupported backup version (${String(parsed.version ?? 'unknown')}).`
     );
   }
 
-  if (!Array.isArray(parsed.players) || !parsed.players.every(isValidPlayer)) {
+  if (!Array.isArray(parsed.players)) {
     throw new Error('Backup contains invalid player records.');
   }
+  const players: Player[] = [];
+  for (const rawPlayer of parsed.players) {
+    const valid = parseAndUpgradePlayer(rawPlayer);
+    if (!valid) {
+      throw new Error('Backup contains invalid player records.');
+    }
+    players.push(valid);
+  }
 
-  if (!Array.isArray(parsed.lineups) || !parsed.lineups.every(isValidLineup)) {
+  if (!Array.isArray(parsed.lineups)) {
     throw new Error('Backup contains invalid lineup records.');
+  }
+  const lineups: Lineup[] = [];
+  for (const rawLineup of parsed.lineups) {
+    const valid = parseLineup(rawLineup);
+    if (!valid) {
+      throw new Error('Backup contains invalid lineup records.');
+    }
+    lineups.push(valid);
   }
 
   return {
-    version: 1,
+    version: 2,
     exportedAt:
       typeof parsed.exportedAt === 'string'
         ? parsed.exportedAt
         : new Date().toISOString(),
-    players: parsed.players,
-    lineups: parsed.lineups.map((l) => ({
-      ...l,
-      pitchOrientation: l.pitchOrientation as PitchOrientation,
-    })),
+    players,
+    lineups,
   };
 }
 
-export async function restoreBackup(backup: BackupFileV1): Promise<void> {
+export async function restoreBackup(backup: BackupFileV2): Promise<void> {
   await db.transaction('rw', db.players, db.lineups, async () => {
     await db.players.clear();
     await db.lineups.clear();

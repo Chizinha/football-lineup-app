@@ -1,12 +1,17 @@
 import { deflateSync, inflateSync, strFromU8, strToU8 } from 'fflate';
 import { FORMATIONS } from '@/formations/presets';
+import {
+  isPositionCode,
+  migrateLegacyPosition,
+  normalizeRoleCode,
+} from '@/formations/roles';
 import { clampCoord } from '@/lib/coordinates';
 import { createId } from '@/lib/utils';
 import type {
   FormationId,
   Lineup,
   PitchOrientation,
-  PreferredPosition,
+  PositionCode,
   SharePayloadV1,
 } from '@/types';
 
@@ -14,7 +19,6 @@ export const MAX_SHARE_ENCODED_LENGTH = 8000;
 export const MAX_DECOMPRESSED_BYTES = 32768;
 
 const VALID_FORMATIONS = new Set<string>(FORMATIONS.map((f) => f.id));
-const VALID_POSITIONS = new Set<string>(['GK', 'DEF', 'MID', 'FWD']);
 
 function toBase64Url(bytes: Uint8Array): string {
   let binary = '';
@@ -45,6 +49,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 /**
  * Builds a minimal, self-contained SharePayloadV1 snapshot from a lineup.
+ * Supports incomplete lineups containing unassigned/empty pitch slots.
  * Never includes local squad data or internal database IDs.
  */
 export function buildSharePayload(
@@ -67,17 +72,30 @@ export function buildSharePayload(
     ...(lineup.matchDate?.trim() ? { matchDate: lineup.matchDate.trim() } : {}),
     formation: lineup.formation,
     pitchOrientation: lineup.pitchOrientation,
-    startingPlayers: lineup.startingPlayers.slice(0, 11).map((p) => ({
-      name: p.name.trim() || 'Player',
-      shirtNumber: p.shirtNumber,
-      x: clampCoord(p.x),
-      y: clampCoord(p.y),
-      ...(p.role ? { role: p.role } : {}),
-    })),
+    startingPlayers: lineup.startingPlayers.slice(0, 11).map((p) => {
+      if (p.isEmpty) {
+        return {
+          isEmpty: true,
+          name: '',
+          x: clampCoord(p.x),
+          y: clampCoord(p.y),
+          ...(p.role ? { role: p.role } : {}),
+        };
+      }
+      return {
+        name: p.name.trim() || 'Player',
+        shirtNumber: p.shirtNumber ?? 1,
+        x: clampCoord(p.x),
+        y: clampCoord(p.y),
+        ...(p.role ? { role: p.role } : {}),
+      };
+    }),
     substitutes: lineup.substitutes.map((s) => ({
       name: s.name.trim() || 'Sub',
       shirtNumber: s.shirtNumber,
-      ...(s.preferredPosition ? { preferredPosition: s.preferredPosition } : {}),
+      ...(s.preferredPositions && s.preferredPositions.length > 0
+        ? { preferredPositions: s.preferredPositions }
+        : {}),
     })),
     ...(lineup.notes?.trim() ? { notes: lineup.notes.trim() } : {}),
   };
@@ -167,7 +185,7 @@ export function decodeAndValidateShareData(encoded: string): SharePayloadV1 {
     parsed.startingPlayers.length === 0 ||
     parsed.startingPlayers.length > 11
   ) {
-    throw new Error('Shared lineup must contain between 1 and 11 starting players.');
+    throw new Error('Shared lineup must contain between 1 and 11 starting positions.');
   }
 
   const startingPlayers: SharePayloadV1['startingPlayers'] = [];
@@ -175,10 +193,6 @@ export function decodeAndValidateShareData(encoded: string): SharePayloadV1 {
     if (
       !isRecord(item) ||
       typeof item.name !== 'string' ||
-      typeof item.shirtNumber !== 'number' ||
-      !Number.isInteger(item.shirtNumber) ||
-      item.shirtNumber < 1 ||
-      item.shirtNumber > 99 ||
       typeof item.x !== 'number' ||
       !Number.isFinite(item.x) ||
       item.x < 0 ||
@@ -190,9 +204,25 @@ export function decodeAndValidateShareData(encoded: string): SharePayloadV1 {
     ) {
       throw new Error('Shared lineup contains invalid player coordinates or data.');
     }
+
+    const isEmpty = item.isEmpty === true;
+    if (!isEmpty) {
+      if (
+        typeof item.shirtNumber !== 'number' ||
+        !Number.isInteger(item.shirtNumber) ||
+        item.shirtNumber < 1 ||
+        item.shirtNumber > 99
+      ) {
+        throw new Error('Shared lineup contains invalid player coordinates or data.');
+      }
+    }
+
     startingPlayers.push({
+      ...(isEmpty ? { isEmpty: true } : {}),
       name: item.name.slice(0, 40),
-      shirtNumber: item.shirtNumber,
+      ...(typeof item.shirtNumber === 'number'
+        ? { shirtNumber: item.shirtNumber }
+        : {}),
       x: item.x,
       y: item.y,
       ...(typeof item.role === 'string' ? { role: item.role.slice(0, 12) } : {}),
@@ -215,15 +245,20 @@ export function decodeAndValidateShareData(encoded: string): SharePayloadV1 {
     ) {
       throw new Error('Shared lineup contains invalid substitute data.');
     }
-    const pos =
-      typeof sub.preferredPosition === 'string' &&
-      VALID_POSITIONS.has(sub.preferredPosition)
-        ? (sub.preferredPosition as PreferredPosition)
-        : undefined;
+
+    let preferredPositions: PositionCode[] | undefined;
+    if (Array.isArray(sub.preferredPositions)) {
+      preferredPositions = sub.preferredPositions.filter(isPositionCode);
+    } else if (typeof sub.preferredPosition === 'string') {
+      preferredPositions = migrateLegacyPosition(sub.preferredPosition);
+    }
+
     substitutes.push({
       name: sub.name.slice(0, 40),
       shirtNumber: sub.shirtNumber,
-      ...(pos ? { preferredPosition: pos } : {}),
+      ...(preferredPositions && preferredPositions.length > 0
+        ? { preferredPositions }
+        : {}),
     });
   }
 
@@ -256,17 +291,18 @@ export function reconstructLineupFromShare(
     pitchOrientation: payload.pitchOrientation,
     startingPlayers: payload.startingPlayers.map((p) => ({
       slotId: createId(),
-      name: p.name,
-      shirtNumber: p.shirtNumber,
+      isEmpty: p.isEmpty === true,
+      name: p.isEmpty ? '' : p.name,
+      shirtNumber: p.isEmpty ? undefined : p.shirtNumber,
       x: p.x,
       y: p.y,
-      role: p.role,
+      role: normalizeRoleCode(p.role),
     })),
     substitutes: payload.substitutes.map((s) => ({
       id: createId(),
       name: s.name,
       shirtNumber: s.shirtNumber,
-      preferredPosition: s.preferredPosition,
+      preferredPositions: s.preferredPositions,
     })),
     notes: payload.notes,
   };
