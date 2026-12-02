@@ -127,25 +127,15 @@ export function TacticalPitch({
     }
   };
 
-  const handlePitchClick = (event: React.MouseEvent<HTMLDivElement>) => {
+  const handlePitchClick = () => {
     if (readOnly || isSwapMode) return;
     if (suppressNextClickRef.current) {
       suppressNextClickRef.current = false;
       return;
     }
-    if (!selectedSlotId) return;
-
-    const container = containerRef.current;
-    if (!container) return;
-
-    const display = clientPointToDisplayPercent(
-      event.clientX,
-      event.clientY,
-      container.getBoundingClientRect()
-    );
-    const canonical = toCanonicalCoords(display.x, display.y, orientation);
-    const snapped = snapToPitchGrid(canonical.x, canonical.y);
-    onMovePlayer(selectedSlotId, snapped.x, snapped.y);
+    if (selectedSlotId) {
+      onSelectPlayer(null);
+    }
   };
 
   const handleMarkerKeyDown = (
@@ -202,8 +192,7 @@ export function TacticalPitch({
           'relative w-full select-none',
           orientation === 'vertical'
             ? 'aspect-[68/105] max-w-[520px]'
-            : 'aspect-[105/68] max-w-[820px]',
-          selectedSlotId && !readOnly && !isSwapMode && 'cursor-crosshair'
+            : 'aspect-[105/68] max-w-[820px]'
         )}
       >
         <PitchMarkings

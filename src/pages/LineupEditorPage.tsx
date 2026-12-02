@@ -643,7 +643,7 @@ function LineupEditorInner({ id }: { id: string | undefined }) {
                 </span>
               ) : selectedSlot ? (
                 selectedSlot.isEmpty ? (
-                  `Open ${selectedRole} slot — pick a player or tap pitch to move`
+                  `Open ${selectedRole} slot — pick a player or drag to reposition`
                 ) : (
                   `Selected: #${selectedSlot.shirtNumber ?? '?'} ${selectedSlot.name} (${selectedRole})`
                 )

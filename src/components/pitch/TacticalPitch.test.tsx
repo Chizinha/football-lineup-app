@@ -53,4 +53,25 @@ describe('TacticalPitch', () => {
     fireEvent.click(target);
     expect(onSwapSlot).toHaveBeenCalledWith(players[9]!.slotId);
   });
+
+  it('does not move a selected player when tapping empty pitch background', () => {
+    const players = createPlayersForFormation('4-3-3');
+    const onMovePlayer = vi.fn();
+    const onSelectPlayer = vi.fn();
+
+    render(
+      <TacticalPitch
+        players={players}
+        orientation="vertical"
+        selectedSlotId={players[0]!.slotId}
+        onSelectPlayer={onSelectPlayer}
+        onMovePlayer={onMovePlayer}
+      />
+    );
+
+    const pitch = screen.getByRole('region', { name: /Tactical 11-a-side football pitch/i });
+    fireEvent.click(pitch);
+    expect(onMovePlayer).not.toHaveBeenCalled();
+    expect(onSelectPlayer).toHaveBeenCalledWith(null);
+  });
 });
