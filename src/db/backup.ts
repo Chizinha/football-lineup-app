@@ -6,7 +6,9 @@ import {
 } from '@/formations/roles';
 import type {
   BackupFileV2,
+  CustomFormation,
   FormationId,
+  FormationSlot,
   Lineup,
   LineupPlayer,
   LineupSubstitute,
@@ -144,7 +146,7 @@ function parseLineup(value: unknown): Lineup | null {
   if (typeof value.name !== 'string' || !value.name.trim()) return null;
   if (
     typeof value.formation !== 'string' ||
-    !VALID_FORMATIONS.has(value.formation as FormationId)
+    (!VALID_FORMATIONS.has(value.formation) && !value.formation.startsWith('custom-'))
   ) {
     return null;
   }
@@ -191,16 +193,61 @@ function parseLineup(value: unknown): Lineup | null {
   };
 }
 
+function parseCustomFormation(value: unknown): CustomFormation | null {
+  if (!isRecord(value)) return null;
+  if (typeof value.id !== 'string' || !value.id.startsWith('custom-')) return null;
+  if (typeof value.label !== 'string' || !value.label.trim()) return null;
+  if (!Array.isArray(value.slots) || value.slots.length !== 11) return null;
+  if (typeof value.createdAt !== 'string' || typeof value.updatedAt !== 'string') {
+    return null;
+  }
+
+  const slots: FormationSlot[] = [];
+  for (const rawSlot of value.slots) {
+    if (!isRecord(rawSlot)) return null;
+    if (
+      typeof rawSlot.x !== 'number' ||
+      !Number.isFinite(rawSlot.x) ||
+      rawSlot.x < 0 ||
+      rawSlot.x > 100 ||
+      typeof rawSlot.y !== 'number' ||
+      !Number.isFinite(rawSlot.y) ||
+      rawSlot.y < 0 ||
+      rawSlot.y > 100
+    ) {
+      return null;
+    }
+    const role = typeof rawSlot.role === 'string' ? normalizeRoleCode(rawSlot.role) : undefined;
+    if (!role) return null;
+    slots.push({
+      role,
+      isGoalkeeper: rawSlot.isGoalkeeper === true || role === 'GK',
+      x: rawSlot.x,
+      y: rawSlot.y,
+    });
+  }
+
+  return {
+    id: value.id as `custom-${string}`,
+    label: value.label.trim().slice(0, 32),
+    slots,
+    createdAt: value.createdAt,
+    updatedAt: value.updatedAt,
+  };
+}
+
 export async function exportBackup(): Promise<BackupFileV2> {
-  const [players, lineups] = await Promise.all([
+  const [players, lineups, customFormations] = await Promise.all([
     db.players.toArray(),
     db.lineups.toArray(),
+    db.customFormations.toArray(),
   ]);
   return {
     version: 2,
     exportedAt: new Date().toISOString(),
     players,
     lineups,
+    ...(customFormations.length > 0 ? { customFormations } : {}),
   };
 }
 
@@ -246,6 +293,21 @@ export function parseAndValidateBackup(rawJson: string): BackupFileV2 {
     lineups.push(valid);
   }
 
+  let customFormations: CustomFormation[] | undefined;
+  if (parsed.customFormations !== undefined) {
+    if (!Array.isArray(parsed.customFormations)) {
+      throw new Error('Backup contains invalid custom formation records.');
+    }
+    customFormations = [];
+    for (const rawFormation of parsed.customFormations) {
+      const valid = parseCustomFormation(rawFormation);
+      if (!valid) {
+        throw new Error('Backup contains invalid custom formation records.');
+      }
+      customFormations.push(valid);
+    }
+  }
+
   return {
     version: 2,
     exportedAt:
@@ -254,18 +316,23 @@ export function parseAndValidateBackup(rawJson: string): BackupFileV2 {
         : new Date().toISOString(),
     players,
     lineups,
+    ...(customFormations && customFormations.length > 0 ? { customFormations } : {}),
   };
 }
 
 export async function restoreBackup(backup: BackupFileV2): Promise<void> {
-  await db.transaction('rw', db.players, db.lineups, async () => {
+  await db.transaction('rw', db.players, db.lineups, db.customFormations, async () => {
     await db.players.clear();
     await db.lineups.clear();
+    await db.customFormations.clear();
     if (backup.players.length > 0) {
       await db.players.bulkAdd(backup.players);
     }
     if (backup.lineups.length > 0) {
       await db.lineups.bulkAdd(backup.lineups);
+    }
+    if (backup.customFormations && backup.customFormations.length > 0) {
+      await db.customFormations.bulkAdd(backup.customFormations);
     }
   });
 }

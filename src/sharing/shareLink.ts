@@ -69,7 +69,7 @@ export function buildSharePayload(
     name: lineup.name.trim() || 'Shared Lineup',
     ...(lineup.opponent?.trim() ? { opponent: lineup.opponent.trim() } : {}),
     ...(lineup.matchDate?.trim() ? { matchDate: lineup.matchDate.trim() } : {}),
-    formation: lineup.formation,
+    formation: VALID_FORMATIONS.has(lineup.formation) ? lineup.formation : 'custom',
     pitchOrientation: lineup.pitchOrientation,
     startingPlayers: lineup.startingPlayers.slice(0, 11).map((p) => {
       if (p.isEmpty) {

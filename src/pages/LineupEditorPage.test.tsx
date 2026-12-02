@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { ToastProvider } from '@/components/ui/Toast';
 import { addPlayer, db } from '@/db/database';
@@ -9,6 +9,7 @@ describe('LineupEditorPage workflows', () => {
   beforeEach(async () => {
     await db.players.clear();
     await db.lineups.clear();
+    await db.customFormations.clear();
   });
 
   it('auto-places into most preferred free position, fills XI, swaps, removes, and updates role on move', async () => {
@@ -83,5 +84,51 @@ describe('LineupEditorPage workflows', () => {
         screen.getByRole('button', { name: /Liam, shirt number 1, RW/i })
       ).toBeInTheDocument();
     });
+  });
+
+  it('saves a custom formation and lets the coach pick it from the top formation row', async () => {
+    render(
+      <ToastProvider>
+        <MemoryRouter initialEntries={['/lineup/new']}>
+          <Routes>
+            <Route path="/lineup/new" element={<LineupEditorPage />} />
+          </Routes>
+        </MemoryRouter>
+      </ToastProvider>
+    );
+
+    // Move ST down into CAM zone so the layout differs from 4-3-3
+    const stSlot = screen.getByRole('button', { name: /Empty ST position/i });
+    fireEvent.click(stSlot);
+    fireEvent.keyDown(stSlot, { key: 'ArrowDown', shiftKey: true });
+    fireEvent.keyDown(stSlot, { key: 'ArrowDown', shiftKey: true });
+
+    expect(
+      await screen.findByRole('button', { name: /Empty CAM position/i })
+    ).toBeInTheDocument();
+
+    // Save current layout as a custom formation
+    fireEvent.click(screen.getByRole('button', { name: /save formation/i }));
+    const dialog = await screen.findByRole('dialog');
+    const nameInput = within(dialog).getByLabelText(/formation name/i);
+    fireEvent.change(nameInput, { target: { value: '4-2-3-1 Narrow' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: /^save formation$/i }));
+
+    // New formation pill appears in the formation row and is selected
+    const customRadio = await screen.findByRole('radio', {
+      name: '4-2-3-1 Narrow',
+    });
+    expect(customRadio).toHaveAttribute('aria-checked', 'true');
+
+    // Switch to 4-4-2, then back to the saved custom formation
+    fireEvent.click(screen.getByRole('radio', { name: '4-4-2' }));
+    expect(
+      screen.queryByRole('button', { name: /Empty CAM position/i })
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(customRadio);
+    expect(
+      await screen.findByRole('button', { name: /Empty CAM position/i })
+    ).toBeInTheDocument();
   });
 });

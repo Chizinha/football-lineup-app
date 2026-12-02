@@ -21,10 +21,18 @@ import { ShareDialog } from '@/components/share/ShareDialog';
 import { PlayerFormDialog } from '@/components/squad/PlayerFormDialog';
 import { SquadPicker } from '@/components/squad/SquadPicker';
 import { Button } from '@/components/ui/Button';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Dialog } from '@/components/ui/Dialog';
 import { Input } from '@/components/ui/Input';
 import { useToast } from '@/components/ui/Toast';
-import { addPlayer, db, getLineup, saveLineup } from '@/db/database';
+import {
+  addPlayer,
+  db,
+  deleteCustomFormation,
+  getLineup,
+  saveCustomFormation,
+  saveLineup,
+} from '@/db/database';
 import {
   fillAllEmptyPositions,
   findBestFreeSlotForPlayer,
@@ -42,6 +50,7 @@ import {
 import { snapToPitchGrid } from '@/lib/coordinates';
 import { cn, createId } from '@/lib/utils';
 import type {
+  CustomFormation,
   FormationId,
   LineupPlayer,
   LineupSubstitute,
@@ -64,6 +73,12 @@ function LineupEditorInner({ id }: { id: string | undefined }) {
     () => db.players.orderBy('shirtNumber').toArray(),
     [],
     [] as Player[]
+  );
+
+  const customFormations = useLiveQuery(
+    () => db.customFormations.orderBy('updatedAt').toArray(),
+    [],
+    [] as CustomFormation[]
   );
 
   const playerPositionsById = useMemo(() => {
@@ -93,6 +108,11 @@ function LineupEditorInner({ id }: { id: string | undefined }) {
   const [shareOpen, setShareOpen] = useState(() => searchParams.get('share') === '1');
   const [mobileSquadOpen, setMobileSquadOpen] = useState(false);
   const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [saveFormationOpen, setSaveFormationOpen] = useState(false);
+  const [newFormationName, setNewFormationName] = useState('');
+  const [deletingFormation, setDeletingFormation] = useState<CustomFormation | null>(
+    null
+  );
   const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -154,9 +174,47 @@ function LineupEditorInner({ id }: { id: string | undefined }) {
 
   const handleFormationChange = (nextFormation: FormationId) => {
     setFormation(nextFormation);
-    setStartingPlayers((prev) => applyFormationToPlayers(nextFormation, prev));
+    setStartingPlayers((prev) =>
+      applyFormationToPlayers(nextFormation, prev, customFormations)
+    );
     setSwapSourceSlotId(null);
     setIsDirty(true);
+  };
+
+  const handleSaveCustomFormation = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = newFormationName.trim();
+    if (!trimmed) {
+      showToast('Enter a name for the formation.', 'warning');
+      return;
+    }
+    try {
+      const saved = await saveCustomFormation(trimmed, startingPlayers);
+      setFormation(saved.id);
+      setIsDirty(true);
+      setSaveFormationOpen(false);
+      setNewFormationName('');
+      showToast(`Saved formation "${saved.label}".`, 'success');
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Could not save custom formation.',
+        'error'
+      );
+    }
+  };
+
+  const handleConfirmDeleteFormation = async () => {
+    if (!deletingFormation) return;
+    try {
+      await deleteCustomFormation(deletingFormation.id);
+      if (formation === deletingFormation.id) {
+        setFormation('custom');
+        setIsDirty(true);
+      }
+      showToast(`Removed formation "${deletingFormation.label}".`, 'info');
+    } catch {
+      showToast('Could not delete custom formation.', 'error');
+    }
   };
 
   const handleMovePlayer = (slotId: string, x: number, y: number) => {
@@ -539,7 +597,16 @@ function LineupEditorInner({ id }: { id: string | undefined }) {
           <span id="editor-heading" className="text-xs font-medium text-text-secondary">
             Formation
           </span>
-          <FormationSelector value={formation} onChange={handleFormationChange} />
+          <FormationSelector
+            value={formation}
+            onChange={handleFormationChange}
+            customFormations={customFormations}
+            onSaveCustomFormation={() => {
+              setNewFormationName('');
+              setSaveFormationOpen(true);
+            }}
+            onDeleteCustomFormation={(f) => setDeletingFormation(f)}
+          />
         </div>
       </div>
 
@@ -813,6 +880,51 @@ function LineupEditorInner({ id }: { id: string | undefined }) {
         onClose={() => setQuickAddOpen(false)}
         onSubmit={handleQuickAddPlayer}
         existingPlayers={squad}
+      />
+
+      <Dialog
+        open={saveFormationOpen}
+        onClose={() => setSaveFormationOpen(false)}
+        title="Save custom formation"
+        description="Save the current 11 pitch positions as a reusable formation preset."
+      >
+        <form onSubmit={handleSaveCustomFormation} className="space-y-4">
+          <Input
+            id="custom-formation-name"
+            label="Formation name"
+            value={newFormationName}
+            onChange={(e) => setNewFormationName(e.target.value)}
+            placeholder="e.g. 4-2-2-2 or 3-2-4-1"
+            maxLength={32}
+            autoFocus
+          />
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => setSaveFormationOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary">
+              Save formation
+            </Button>
+          </div>
+        </form>
+      </Dialog>
+
+      <ConfirmDialog
+        open={Boolean(deletingFormation)}
+        onClose={() => setDeletingFormation(null)}
+        onConfirm={handleConfirmDeleteFormation}
+        title="Delete custom formation"
+        description={
+          deletingFormation
+            ? `Remove "${deletingFormation.label}" from your formation list? Existing lineups will keep their player positions.`
+            : ''
+        }
+        confirmLabel="Delete formation"
+        destructive
       />
 
       <ShareDialog

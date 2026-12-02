@@ -1,11 +1,23 @@
 import Dexie, { type Table } from 'dexie';
-import { migrateLegacyPosition, normalizeRoleCode } from '@/formations/roles';
+import {
+  migrateLegacyPosition,
+  normalizeRoleCode,
+  resolveRoleFromCoords,
+} from '@/formations/roles';
+import { snapToPitchGrid } from '@/lib/coordinates';
 import { createId } from '@/lib/utils';
-import type { Lineup, Player, PositionCode } from '@/types';
+import type {
+  CustomFormation,
+  Lineup,
+  LineupPlayer,
+  Player,
+  PositionCode,
+} from '@/types';
 
 export class FootballLineupDatabase extends Dexie {
   players!: Table<Player, string>;
   lineups!: Table<Lineup, string>;
+  customFormations!: Table<CustomFormation, string>;
 
   constructor(name = 'football-lineup-planner') {
     super(name);
@@ -54,6 +66,12 @@ export class FootballLineupDatabase extends Dexie {
             }
           });
       });
+
+    this.version(3).stores({
+      players: 'id, name, shirtNumber, updatedAt',
+      lineups: 'id, name, formation, updatedAt',
+      customFormations: 'id, label, updatedAt',
+    });
   }
 }
 
@@ -177,4 +195,47 @@ export async function renameLineup(id: string, name: string): Promise<void> {
 
 export async function deleteLineup(id: string): Promise<void> {
   await db.lineups.delete(id);
+}
+
+export async function listCustomFormations(): Promise<CustomFormation[]> {
+  return db.customFormations.orderBy('updatedAt').toArray();
+}
+
+export async function saveCustomFormation(
+  label: string,
+  startingPlayers: LineupPlayer[]
+): Promise<CustomFormation> {
+  const trimmed = label.trim().slice(0, 32);
+  if (!trimmed) {
+    throw new Error('Formation name cannot be empty.');
+  }
+  if (startingPlayers.length !== 11) {
+    throw new Error('Custom formations require exactly 11 pitch positions.');
+  }
+
+  const now = new Date().toISOString();
+  const slots = startingPlayers.map((player) => {
+    const snapped = snapToPitchGrid(player.x, player.y);
+    const role = player.role ?? resolveRoleFromCoords(snapped.x, snapped.y);
+    return {
+      role,
+      isGoalkeeper: role === 'GK',
+      x: snapped.x,
+      y: snapped.y,
+    };
+  });
+
+  const record: CustomFormation = {
+    id: `custom-${createId()}`,
+    label: trimmed,
+    slots,
+    createdAt: now,
+    updatedAt: now,
+  };
+  await db.customFormations.add(record);
+  return record;
+}
+
+export async function deleteCustomFormation(id: string): Promise<void> {
+  await db.customFormations.delete(id);
 }

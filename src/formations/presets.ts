@@ -1,6 +1,11 @@
 import { snapToPitchGrid } from '@/lib/coordinates';
 import { createId } from '@/lib/utils';
-import type { FormationDefinition, FormationId, LineupPlayer } from '@/types';
+import type {
+  CustomFormation,
+  FormationDefinition,
+  FormationId,
+  LineupPlayer,
+} from '@/types';
 import { resolveRoleFromCoords } from './roles';
 
 const GK_SLOT = { role: 'GK', isGoalkeeper: true, x: 50, y: 91 } as const;
@@ -144,7 +149,21 @@ export const FORMATIONS: readonly FormationDefinition[] = [
   },
 ];
 
-export function getFormationDefinition(formationId: FormationId): FormationDefinition {
+export function getFormationDefinition(
+  formationId: FormationId,
+  customFormations?: CustomFormation[]
+): FormationDefinition {
+  if (formationId.startsWith('custom-')) {
+    const customMatch = customFormations?.find((f) => f.id === formationId);
+    if (customMatch) {
+      return {
+        id: customMatch.id,
+        label: customMatch.label,
+        slots: customMatch.slots,
+      };
+    }
+    return FORMATIONS.find((f) => f.id === 'custom') ?? FORMATIONS[0]!;
+  }
   return FORMATIONS.find((f) => f.id === formationId) ?? FORMATIONS[0]!;
 }
 
@@ -189,13 +208,14 @@ export function clearPitchSlot(slot: LineupPlayer): LineupPlayer {
  */
 export function applyFormationToPlayers(
   formationId: FormationId,
-  currentPlayers: LineupPlayer[]
+  currentPlayers: LineupPlayer[],
+  customFormations?: CustomFormation[]
 ): LineupPlayer[] {
   if (formationId === 'custom' && currentPlayers.length === 11) {
     return currentPlayers;
   }
 
-  const def = getFormationDefinition(formationId);
+  const def = getFormationDefinition(formationId, customFormations);
   if (currentPlayers.length === 0) {
     return createPlayersForFormation(formationId);
   }

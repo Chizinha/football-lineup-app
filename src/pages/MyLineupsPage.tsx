@@ -22,7 +22,7 @@ import {
   renameLineup,
 } from '@/db/database';
 import { getFormationDefinition } from '@/formations/presets';
-import type { Lineup } from '@/types';
+import type { CustomFormation, Lineup } from '@/types';
 
 function formatDate(iso: string): string {
   try {
@@ -45,6 +45,12 @@ export function MyLineupsPage() {
     () => db.lineups.orderBy('updatedAt').reverse().toArray(),
     [],
     [] as Lineup[]
+  );
+
+  const customFormations = useLiveQuery(
+    () => db.customFormations.toArray(),
+    [],
+    [] as CustomFormation[]
   );
 
   const handleDuplicate = async (id: string) => {
@@ -128,7 +134,10 @@ export function MyLineupsPage() {
       ) : (
         <ul className="space-y-2.5">
           {lineups.map((lineup) => {
-            const formationLabel = getFormationDefinition(lineup.formation).label;
+            const formationLabel = getFormationDefinition(
+              lineup.formation,
+              customFormations
+            ).label;
             return (
               <li
                 key={lineup.id}

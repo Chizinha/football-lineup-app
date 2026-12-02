@@ -1,4 +1,4 @@
-export type FormationId =
+export type PresetFormationId =
   | '4-3-3'
   | '4-4-2'
   | '4-4-2-diamond'
@@ -7,6 +7,8 @@ export type FormationId =
   | '3-4-3'
   | '4-1-4-1'
   | 'custom';
+
+export type FormationId = PresetFormationId | `custom-${string}`;
 
 export type PitchOrientation = 'vertical' | 'horizontal';
 
@@ -104,6 +106,14 @@ export interface FormationDefinition {
   slots: FormationSlot[];
 }
 
+export interface CustomFormation {
+  id: `custom-${string}`;
+  label: string;
+  slots: FormationSlot[];
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface SharePayloadV1 {
   v: 1;
   name: string;
@@ -145,6 +155,7 @@ export interface BackupFileV2 {
   exportedAt: string;
   players: Player[];
   lineups: Lineup[];
+  customFormations?: CustomFormation[];
 }
 
 export type BackupFile = BackupFileV2;
