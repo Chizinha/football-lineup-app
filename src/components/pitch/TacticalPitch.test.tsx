@@ -30,7 +30,7 @@ describe('TacticalPitch', () => {
     expect(screen.getByRole('button', { name: /Empty ST position/i })).toBeInTheDocument();
 
     fireEvent.keyDown(gkButton, { key: 'ArrowUp' });
-    expect(onMovePlayer).toHaveBeenCalledWith(players[0]!.slotId, 50, 89);
+    expect(onMovePlayer).toHaveBeenCalledWith(players[0]!.slotId, 50, 87.5);
   });
 
   it('triggers swap callback when swap mode is active', () => {

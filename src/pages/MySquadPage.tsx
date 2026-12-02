@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Pencil, Plus, Search, Trash2, Users } from 'lucide-react';
+import { Pencil, Plus, Search, Share2, Trash2, Users } from 'lucide-react';
+import { SquadShareDialog } from '@/components/share/SquadShareDialog';
 import { PlayerFormDialog } from '@/components/squad/PlayerFormDialog';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
@@ -27,6 +28,7 @@ export function MySquadPage() {
   const [search, setSearch] = useState('');
   const [sortBy, setSortBy] = useState<SortKey>('number');
   const [formOpen, setFormOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
   const [editingPlayer, setEditingPlayer] = useState<Player | null>(null);
   const [deletingPlayer, setDeletingPlayer] = useState<Player | null>(null);
 
@@ -105,16 +107,27 @@ export function MySquadPage() {
             {players.length} {players.length === 1 ? 'player' : 'players'} saved locally on this device.
           </p>
         </div>
-        <Button
-          variant="primary"
-          onClick={() => {
-            setEditingPlayer(null);
-            setFormOpen(true);
-          }}
-        >
-          <Plus className="h-4 w-4" aria-hidden="true" />
-          <span>Add player</span>
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          {players.length > 0 && (
+            <Button
+              variant="secondary"
+              onClick={() => setShareOpen(true)}
+            >
+              <Share2 className="h-4 w-4" aria-hidden="true" />
+              <span>Share squad</span>
+            </Button>
+          )}
+          <Button
+            variant="primary"
+            onClick={() => {
+              setEditingPlayer(null);
+              setFormOpen(true);
+            }}
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            <span>Add player</span>
+          </Button>
+        </div>
       </div>
 
       {players.length > 0 && (
@@ -251,6 +264,12 @@ export function MySquadPage() {
         onSubmit={handleSavePlayer}
         initialPlayer={editingPlayer}
         existingPlayers={players}
+      />
+
+      <SquadShareDialog
+        open={shareOpen}
+        onClose={() => setShareOpen(false)}
+        players={players}
       />
 
       <ConfirmDialog

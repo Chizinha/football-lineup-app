@@ -2,8 +2,9 @@ import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { AlertTriangle, Plus } from 'lucide-react';
 import { getPositionFamiliarity, resolveRoleFromCoords } from '@/formations/roles';
 import {
-  clampPosition,
   clientPointToDisplayPercent,
+  snapToPitchGrid,
+  stepOnPitchGrid,
   toCanonicalCoords,
   toDisplayCoords,
 } from '@/lib/coordinates';
@@ -100,7 +101,8 @@ export function TacticalPitch({
       container.getBoundingClientRect()
     );
     const canonical = toCanonicalCoords(display.x, display.y, orientation);
-    onMovePlayer(dragState.slotId, canonical.x, canonical.y);
+    const snapped = snapToPitchGrid(canonical.x, canonical.y);
+    onMovePlayer(dragState.slotId, snapped.x, snapped.y);
   };
 
   const handleMarkerPointerUp = (
@@ -142,7 +144,8 @@ export function TacticalPitch({
       container.getBoundingClientRect()
     );
     const canonical = toCanonicalCoords(display.x, display.y, orientation);
-    onMovePlayer(selectedSlotId, canonical.x, canonical.y);
+    const snapped = snapToPitchGrid(canonical.x, canonical.y);
+    onMovePlayer(selectedSlotId, snapped.x, snapped.y);
   };
 
   const handleMarkerKeyDown = (
@@ -150,25 +153,24 @@ export function TacticalPitch({
     player: LineupPlayer
   ) => {
     if (readOnly) return;
-    const step = event.shiftKey ? 5 : 2;
-    const display = toDisplayCoords(player.x, player.y, orientation);
+    const cellStep = event.shiftKey ? 3 : 1;
 
-    let nextDisplayX = display.x;
-    let nextDisplayY = display.y;
+    let deltaCols = 0;
+    let deltaRows = 0;
     let handled = true;
 
     switch (event.key) {
       case 'ArrowLeft':
-        nextDisplayX -= step;
+        deltaCols = -cellStep;
         break;
       case 'ArrowRight':
-        nextDisplayX += step;
+        deltaCols = cellStep;
         break;
       case 'ArrowUp':
-        nextDisplayY -= step;
+        deltaRows = -cellStep;
         break;
       case 'ArrowDown':
-        nextDisplayY += step;
+        deltaRows = cellStep;
         break;
       case 'Escape':
         onSelectPlayer(null);
@@ -179,9 +181,14 @@ export function TacticalPitch({
 
     if (!handled) return;
     event.preventDefault();
-    const clampedDisplay = clampPosition(nextDisplayX, nextDisplayY);
-    const canonical = toCanonicalCoords(clampedDisplay.x, clampedDisplay.y, orientation);
-    onMovePlayer(player.slotId, canonical.x, canonical.y);
+    const nextPos = stepOnPitchGrid(
+      player.x,
+      player.y,
+      deltaCols,
+      deltaRows,
+      orientation
+    );
+    onMovePlayer(player.slotId, nextPos.x, nextPos.y);
   };
 
   return (
@@ -199,7 +206,10 @@ export function TacticalPitch({
           selectedSlotId && !readOnly && !isSwapMode && 'cursor-crosshair'
         )}
       >
-        <PitchMarkings orientation={orientation} />
+        <PitchMarkings
+          orientation={orientation}
+          showGrid={!readOnly && (Boolean(selectedSlotId) || Boolean(dragState?.hasMoved))}
+        />
 
         {players.map((player) => {
           const display = toDisplayCoords(player.x, player.y, orientation);

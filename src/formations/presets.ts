@@ -1,3 +1,4 @@
+import { snapToPitchGrid } from '@/lib/coordinates';
 import { createId } from '@/lib/utils';
 import type { FormationDefinition, FormationId, LineupPlayer } from '@/types';
 import { resolveRoleFromCoords } from './roles';
@@ -152,15 +153,18 @@ export function getFormationDefinition(formationId: FormationId): FormationDefin
  */
 export function createPlayersForFormation(formationId: FormationId): LineupPlayer[] {
   const def = getFormationDefinition(formationId);
-  return def.slots.map((slot) => ({
-    slotId: createId(),
-    isEmpty: true,
-    name: '',
-    shirtNumber: undefined,
-    x: slot.x,
-    y: slot.y,
-    role: slot.role,
-  }));
+  return def.slots.map((slot) => {
+    const snapped = snapToPitchGrid(slot.x, slot.y);
+    return {
+      slotId: createId(),
+      isEmpty: true,
+      name: '',
+      shirtNumber: undefined,
+      x: snapped.x,
+      y: snapped.y,
+      role: slot.role,
+    };
+  });
 }
 
 /**
@@ -197,6 +201,7 @@ export function applyFormationToPlayers(
   }
 
   return def.slots.map((slot, index) => {
+    const snapped = snapToPitchGrid(slot.x, slot.y);
     const existing = currentPlayers[index];
     if (!existing || existing.isEmpty) {
       return {
@@ -204,8 +209,8 @@ export function applyFormationToPlayers(
         isEmpty: true,
         name: '',
         shirtNumber: undefined,
-        x: slot.x,
-        y: slot.y,
+        x: snapped.x,
+        y: snapped.y,
         role: slot.role,
       };
     }
@@ -213,8 +218,8 @@ export function applyFormationToPlayers(
     return {
       ...existing,
       isEmpty: false,
-      x: slot.x,
-      y: slot.y,
+      x: snapped.x,
+      y: snapped.y,
       role: slot.role,
     };
   });

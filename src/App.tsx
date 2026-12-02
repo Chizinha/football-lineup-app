@@ -7,6 +7,7 @@ import { LineupEditorPage } from '@/pages/LineupEditorPage';
 import { MyLineupsPage } from '@/pages/MyLineupsPage';
 import { MySquadPage } from '@/pages/MySquadPage';
 import { SharedLineupPage } from '@/pages/SharedLineupPage';
+import { SharedSquadPage } from '@/pages/SharedSquadPage';
 
 export function App() {
   const [backupOpen, setBackupOpen] = useState(false);
@@ -52,6 +53,14 @@ export function App() {
             element={
               <AppShell fullWidth onOpenBackup={() => setBackupOpen(true)}>
                 <SharedLineupPage />
+              </AppShell>
+            }
+          />
+          <Route
+            path="/shared-squad/*"
+            element={
+              <AppShell onOpenBackup={() => setBackupOpen(true)}>
+                <SharedSquadPage />
               </AppShell>
             }
           />

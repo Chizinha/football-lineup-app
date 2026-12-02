@@ -128,6 +128,18 @@ export interface SharePayloadV1 {
   notes?: string;
 }
 
+export interface SharedSquadPlayer {
+  name: string;
+  shirtNumber: number;
+  preferredPositions: PositionCode[];
+}
+
+export interface SquadSharePayloadV1 {
+  v: 1;
+  squadName?: string;
+  players: SharedSquadPlayer[];
+}
+
 export interface BackupFileV2 {
   version: 2;
   exportedAt: string;

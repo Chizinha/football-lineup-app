@@ -39,6 +39,7 @@ import {
   getPositionLabel,
   resolveRoleFromCoords,
 } from '@/formations/roles';
+import { snapToPitchGrid } from '@/lib/coordinates';
 import { cn, createId } from '@/lib/utils';
 import type {
   FormationId,
@@ -159,10 +160,13 @@ function LineupEditorInner({ id }: { id: string | undefined }) {
   };
 
   const handleMovePlayer = (slotId: string, x: number, y: number) => {
-    const nextRole = resolveRoleFromCoords(x, y);
+    const snapped = snapToPitchGrid(x, y);
+    const nextRole = resolveRoleFromCoords(snapped.x, snapped.y);
     setStartingPlayers((prev) =>
       prev.map((player) =>
-        player.slotId === slotId ? { ...player, x, y, role: nextRole } : player
+        player.slotId === slotId
+          ? { ...player, x: snapped.x, y: snapped.y, role: nextRole }
+          : player
       )
     );
     setIsDirty(true);

@@ -2,6 +2,8 @@ import {
   clampPosition,
   clientPointToDisplayPercent,
   hasDuplicateStartingPlayers,
+  snapToPitchGrid,
+  stepOnPitchGrid,
   toCanonicalCoords,
   toDisplayCoords,
 } from './coordinates';
@@ -38,5 +40,16 @@ describe('pitch coordinate utilities', () => {
       { slotId: '3', playerId: 'p1', name: 'A', shirtNumber: 1, x: 80, y: 70 },
     ];
     expect(hasDuplicateStartingPlayers(dup)).toBe(true);
+  });
+
+  it('snaps coordinates to the proportional 26x40 pitch grid', () => {
+    expect(snapToPitchGrid(50, 50)).toEqual({ x: 50, y: 50 });
+    expect(snapToPitchGrid(49.1, 90.8)).toEqual({ x: 50, y: 90 });
+    expect(snapToPitchGrid(-10, 120)).toEqual({ x: 7.7, y: 95 });
+  });
+
+  it('steps across pitch grid cells in both vertical and horizontal orientations', () => {
+    expect(stepOnPitchGrid(50, 90, 0, -1, 'vertical')).toEqual({ x: 50, y: 87.5 });
+    expect(stepOnPitchGrid(50, 90, 1, 0, 'horizontal')).toEqual({ x: 50, y: 92.5 });
   });
 });

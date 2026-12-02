@@ -98,4 +98,46 @@ describe('URL-based lineup sharing', () => {
       .replace(/=+$/, '');
     expect(() => decodeAndValidateShareData(encoded)).toThrow(/invalid player coordinates/i);
   });
+
+  it('produces compact V2 links shorter than legacy JSON+deflate while keeping V1 compatibility', () => {
+    const starters = createPlayersForFormation('4-3-3').map((slot, idx) => ({
+      ...slot,
+      isEmpty: false,
+      name: `Player ${idx + 1}`,
+      shirtNumber: idx + 1,
+    }));
+    const payload = buildSharePayload({
+      name: 'Weekend League Match',
+      opponent: 'United FC',
+      matchDate: '2026-12-12',
+      formation: '4-3-3',
+      pitchOrientation: 'vertical',
+      startingPlayers: starters,
+      substitutes: [
+        { id: 's1', name: 'Sub One', shirtNumber: 12, preferredPositions: ['CM', 'CDM'] },
+        { id: 's2', name: 'Sub Two', shirtNumber: 14, preferredPositions: ['LW', 'RW'] },
+      ],
+      notes: 'High press on goal kicks',
+    });
+
+    const compactEncoded = encodeSharePayload(payload);
+    const legacyBytes = deflateSync(strToU8(JSON.stringify(payload)), { level: 9 });
+    let legacyBinary = '';
+    for (const b of legacyBytes) legacyBinary += String.fromCharCode(b);
+    const legacyEncoded = btoa(legacyBinary)
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/, '');
+
+    expect(compactEncoded.length).toBeLessThan(legacyEncoded.length * 0.65);
+
+    const decodedV2 = decodeAndValidateShareData(compactEncoded);
+    expect(decodedV2.startingPlayers).toHaveLength(11);
+    expect(decodedV2.substitutes).toHaveLength(2);
+    expect(decodedV2.name).toBe('Weekend League Match');
+
+    const decodedV1 = decodeAndValidateShareData(legacyEncoded);
+    expect(decodedV1.name).toBe('Weekend League Match');
+    expect(decodedV1.startingPlayers).toHaveLength(11);
+  });
 });

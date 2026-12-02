@@ -45,9 +45,9 @@ describe('LineupEditorPage workflows', () => {
     });
     expect(noahBtn).toBeInTheDocument();
 
-    // Move Noah down from ST (y=18) toward CB/CDM using Shift+ArrowDown
+    // Move Noah down from ST (y=17.5) toward CB using Shift+ArrowDown (3 grid cells per press)
     fireEvent.click(noahBtn);
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < 8; i++) {
       fireEvent.keyDown(noahBtn, { key: 'ArrowDown', shiftKey: true });
     }
 

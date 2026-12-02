@@ -1,15 +1,19 @@
+import { PITCH_GRID_COLS, PITCH_GRID_ROWS } from '@/lib/coordinates';
 import type { PitchOrientation } from '@/types';
 
 interface PitchMarkingsProps {
   orientation: PitchOrientation;
+  showGrid?: boolean;
 }
 
 /**
  * Proportional 11-a-side football pitch SVG markings (68m x 105m scaled x10).
  * Uses DESIGN.md colours: #4F8B60 pitch, #E8F0E7 lines, #3D6E4B outline.
  */
-export function PitchMarkings({ orientation }: PitchMarkingsProps) {
+export function PitchMarkings({ orientation, showGrid = false }: PitchMarkingsProps) {
   const isVertical = orientation === 'vertical';
+  const cellWidth = 680 / PITCH_GRID_COLS;
+  const cellHeight = 1050 / PITCH_GRID_ROWS;
 
   return (
     <svg
@@ -17,6 +21,19 @@ export function PitchMarkings({ orientation }: PitchMarkingsProps) {
       className="block h-full w-full select-none rounded-[10px]"
       aria-hidden="true"
     >
+      <defs>
+        <pattern
+          id="pitch-grid-dots"
+          x={-2}
+          y={-2}
+          width={cellWidth}
+          height={cellHeight}
+          patternUnits="userSpaceOnUse"
+        >
+          <circle cx={2} cy={2} r={1.6} fill="#E8F0E7" fillOpacity={0.35} />
+        </pattern>
+      </defs>
+
       {/* Pitch surface */}
       <rect
         x={0}
@@ -37,6 +54,16 @@ export function PitchMarkings({ orientation }: PitchMarkingsProps) {
         strokeWidth={3}
         strokeOpacity={0.9}
       >
+        {showGrid && (
+          <rect
+            x={34}
+            y={52.5}
+            width={612}
+            height={945}
+            fill="url(#pitch-grid-dots)"
+            stroke="none"
+          />
+        )}
         {/* Outer touchlines and goal lines (25px margin inside pitch) */}
         <rect x={25} y={25} width={630} height={1000} />
 
