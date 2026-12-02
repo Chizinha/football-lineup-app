@@ -36,6 +36,7 @@ import {
 import {
   fillAllEmptyPositions,
   findBestFreeSlotForPlayer,
+  getSuggestedPlayersForSlot,
 } from '@/formations/autoAssign';
 import {
   applyFormationToPlayers,
@@ -171,6 +172,16 @@ function LineupEditorInner({ id }: { id: string | undefined }) {
           selectedRole
         )
       : 'unknown';
+
+  const suggestedPlayers = useMemo(() => {
+    if (!selectedSlot) return [];
+    return getSuggestedPlayersForSlot(
+      squad,
+      startingPlayers,
+      substitutes,
+      selectedRole
+    );
+  }, [selectedSlot, squad, startingPlayers, substitutes, selectedRole]);
 
   const handleFormationChange = (nextFormation: FormationId) => {
     setFormation(nextFormation);
@@ -729,6 +740,40 @@ function LineupEditorInner({ id }: { id: string | undefined }) {
                   }
                 />
               </div>
+
+              {suggestedPlayers.length > 0 && (
+                <div className="space-y-1.5 pt-1">
+                  <p className="text-xs font-medium text-text-secondary">
+                    Suggested from squad for {selectedRole}
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {suggestedPlayers.map(({ player, fit }) => (
+                      <button
+                        key={player.id}
+                        type="button"
+                        onClick={() => handleAssignSquadPlayer(player)}
+                        aria-label={`Assign #${player.shirtNumber} ${player.name} to ${selectedRole}`}
+                        className={cn(
+                          'inline-flex min-h-[36px] items-center gap-1.5 rounded-[6px] border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer',
+                          fit === 'natural'
+                            ? 'border-primary/40 bg-primary-subtle text-primary hover:bg-primary/15'
+                            : 'border-border bg-bg text-text-primary hover:bg-surface-secondary'
+                        )}
+                      >
+                        <span className="font-bold">#{player.shirtNumber}</span>
+                        <span>{player.name}</span>
+                        <span className="text-[10px] opacity-80">
+                          {fit === 'natural'
+                            ? 'Natural'
+                            : fit === 'accomplished'
+                              ? '2nd'
+                              : 'Fit'}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {!selectedSlot.isEmpty && (
                 <div className="flex flex-wrap gap-2 pt-1">

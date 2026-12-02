@@ -97,6 +97,51 @@ export function findBestFreeSlotForPlayer(
   };
 }
 
+export interface SuggestedSlotPlayer {
+  player: Player;
+  fit: 'natural' | 'accomplished' | 'compatible';
+  score: number;
+}
+
+/**
+ * Returns available (unassigned) squad players ranked by how well their
+ * preferred positions fit `slotRole` (natural > secondary > compatible).
+ */
+export function getSuggestedPlayersForSlot(
+  squad: Player[],
+  startingPlayers: LineupPlayer[],
+  substitutes: LineupSubstitute[],
+  slotRole: PositionCode | undefined,
+  limit = 5
+): SuggestedSlotPlayer[] {
+  if (!slotRole || squad.length === 0) return [];
+
+  const assignedIds = new Set<string>();
+  for (const s of startingPlayers) {
+    if (!s.isEmpty && s.playerId) assignedIds.add(s.playerId);
+  }
+  for (const sub of substitutes) {
+    if (sub.playerId) assignedIds.add(sub.playerId);
+  }
+
+  const suggestions: SuggestedSlotPlayer[] = [];
+  for (const player of squad) {
+    if (assignedIds.has(player.id)) continue;
+    const score = scorePlayerForSlot(player, slotRole, false);
+    if (score < 150) continue;
+    const fit: SuggestedSlotPlayer['fit'] =
+      score >= 1000 ? 'natural' : score >= 500 ? 'accomplished' : 'compatible';
+    suggestions.push({ player, fit, score });
+  }
+
+  suggestions.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score;
+    return a.player.shirtNumber - b.player.shirtNumber;
+  });
+
+  return suggestions.slice(0, limit);
+}
+
 export interface FillAllResult {
   updatedPlayers: LineupPlayer[];
   filledCount: number;

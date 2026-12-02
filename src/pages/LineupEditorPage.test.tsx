@@ -131,4 +131,36 @@ describe('LineupEditorPage workflows', () => {
       await screen.findByRole('button', { name: /Empty CAM position/i })
     ).toBeInTheDocument();
   });
+
+  it('suggests matching squad players by preferred position in the selected slot box', async () => {
+    await addPlayer({ name: 'Elena', shirtNumber: 7, preferredPositions: ['RW', 'ST'] });
+    await addPlayer({ name: 'Liam', shirtNumber: 1, preferredPositions: ['GK'] });
+    await addPlayer({ name: 'Maya', shirtNumber: 10, preferredPositions: ['CAM', 'ST'] });
+
+    render(
+      <ToastProvider>
+        <MemoryRouter initialEntries={['/lineup/new']}>
+          <Routes>
+            <Route path="/lineup/new" element={<LineupEditorPage />} />
+          </Routes>
+        </MemoryRouter>
+      </ToastProvider>
+    );
+
+    expect(await screen.findByText('Elena')).toBeInTheDocument();
+
+    // Select the empty ST position -> Elena (2nd) and Maya (2nd) fit ST, Liam (GK) should not be suggested
+    fireEvent.click(screen.getByRole('button', { name: /Empty ST position/i }));
+
+    expect(await screen.findByText(/Suggested from squad for ST/i)).toBeInTheDocument();
+    const elenaSuggestion = screen.getByRole('button', { name: /#7 Elena/i });
+    expect(elenaSuggestion).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /#1 Liam/i })).not.toBeInTheDocument();
+
+    // Clicking the suggestion assigns Elena to ST
+    fireEvent.click(elenaSuggestion);
+    expect(
+      await screen.findByRole('button', { name: /Elena, shirt number 7, ST/i })
+    ).toBeInTheDocument();
+  });
 });
